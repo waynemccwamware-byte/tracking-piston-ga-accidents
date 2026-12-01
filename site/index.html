@@ -63,7 +63,7 @@ body{
 .title-row{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:2px; padding:0 4px; }
 .title-row h1{ font-size:19px; font-weight:600; margin:0; letter-spacing:0.01em; }
 .title-row .ver{ font-size:11px; color:var(--text-muted); }
-.purpose-line{ font-size:12.5px; color:var(--teal); margin:4px 4px 10px; line-height:1.5; }
+.purpose-line{ font-size:12.5px; color:var(--teal); margin:4px 4px 8px; line-height:1.5; }
 .purpose-label{ color:var(--text-primary); }
 .xlink{ display:flex; justify-content:flex-end; margin:-4px 4px 10px; }
 .xbtn{ padding:7px 12px; font-size:12.5px; display:inline-block; text-decoration:none; }   /* same as GA Accident Stats' .tail-top button */
@@ -82,11 +82,12 @@ body{
 .wnudge{ font-size:11.5px; color:var(--text-muted); margin-top:6px; }
 .wnudge a{ color:var(--amber); }
 
-.panel{ background:var(--bg-panel); border:1px solid var(--bezel); border-radius:10px; padding:12px; }
-.step{ border:1px solid var(--bezel); border-radius:8px; padding:12px; margin-bottom:12px; background:rgba(16,20,26,0.35); }
-.step:last-child{ margin-bottom:0; }
-.step h2{ font-size:13.5px; font-weight:600; margin:0 0 8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.step h2 .num{ font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--amber); border:1px solid var(--amber-dim); border-radius:4px; padding:1px 5px; }
+/* §3d step cards (App Conventions, 01-Dec-2026): no outer box, circled number beside the title, full-width body */
+.panel{ display:flex; flex-direction:column; gap:8px; }
+.step{ padding:10px 12px; background:var(--bg-panel); border:1px solid var(--bezel-hi); border-radius:10px; box-shadow:inset 0 1px 0 rgba(255,255,255,0.03), 0 6px 18px rgba(0,0,0,0.25); }
+@media (max-width:560px){ .step{ padding:8px 10px; } }
+.step h2{ font-size:13.5px; font-weight:600; margin:0 0 6px; display:flex; align-items:center; gap:4px 8px; flex-wrap:wrap; }
+.step h2 .num{ flex:none; width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; font:500 11px 'IBM Plex Mono',monospace; color:var(--amber); border:1px solid var(--amber-dim); border-radius:50%; }
 .step h2 .sub{ font-weight:400; font-size:11.5px; color:var(--text-muted); }
 .note{ font-size:12px; color:var(--text-muted); line-height:1.5; margin:6px 0; }
 .note b{ color:var(--text-primary); font-weight:500; }
@@ -106,6 +107,7 @@ select, input[type=text], input[type=email]{
 }
 select:focus, input:focus{ outline:2px solid var(--amber); outline-offset:0; border-color:transparent; }
 input.mono{ font-family:'IBM Plex Mono',monospace; text-transform:uppercase; }
+input.mono::placeholder{ text-transform:none; }
 
 .status{ font-size:11.5px; color:var(--text-muted); margin:0 0 8px; }
 .status .bad{ color:var(--alert); }
@@ -137,7 +139,7 @@ input.mono{ font-family:'IBM Plex Mono',monospace; text-transform:uppercase; }
 .hist a{ color:var(--teal); text-decoration:none; border-bottom:1px solid rgba(63,167,160,.35); }
 .pc{ font-size:12px; color:var(--text-primary); margin-top:6px; line-height:1.45; border-top:1px dashed var(--bezel); padding-top:6px; }
 .more{ margin-top:8px; text-align:center; }
-.kstats{ border:1px solid var(--bezel); border-radius:8px; padding:10px 12px; margin-bottom:12px; background:rgba(16,20,26,0.35); }
+.kstats{ border:1px solid var(--bezel-hi); border-radius:10px; padding:10px 12px; background:var(--bg-panel); }
 .ks-h{ font-size:12px; color:var(--text-muted); margin-bottom:6px; }
 .ks-h b{ color:var(--text-primary); font-weight:600; }
 .ks-row{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
@@ -207,7 +209,7 @@ input.mono{ font-family:'IBM Plex Mono',monospace; text-transform:uppercase; }
 .dd-pop label.ck{ margin:3px 0; }
 .dd-pop .cnt{ color:var(--text-muted); font-size:11px; margin-left:4px; }
 .dd-pop .zero{ color:var(--text-muted); }
-.dd-h{ font:600 11px 'IBM Plex Sans',sans-serif; color:var(--amber); text-transform:uppercase; letter-spacing:.05em; margin:8px 0 2px; }
+.dd-h{ font:600 12px 'IBM Plex Sans',sans-serif; color:var(--amber); margin:8px 0 2px; }
 .acc.short{ padding:5px 10px; cursor:pointer; }
 .acc-line{ display:flex; gap:8px; align-items:baseline; font-size:12.5px; white-space:nowrap; overflow:hidden; }
 .acc-line .d{ font-family:'IBM Plex Mono',monospace; font-size:11.5px; color:var(--text-muted); flex:none; }
@@ -414,7 +416,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
 <div class="rig">
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.42</span>
+    <span class="ver mono">v0.43</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
