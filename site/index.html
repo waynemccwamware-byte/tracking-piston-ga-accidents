@@ -251,6 +251,13 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
 .log li{ padding:3px 0; border-bottom:1px solid var(--bezel); }
 .msg{ font-size:12px; margin-top:6px; min-height:1em; color:var(--teal); }
 .msg.bad{ color:var(--alert); }
+  /* v0.44 (01-Dec-2026): pace dots show their details on tap, click or hover */
+  /* GGP point tips v1 (01-Dec-2026, App Conventions): tap or click a chart point for its details; hover shows it with a mouse */
+  [data-tip]{ cursor:pointer; }
+  [data-tip]:hover circle.pt{ stroke:#e7e4dc; stroke-width:1.5; }
+  .ggp-tip{ position:fixed; z-index:60; max-width:280px; background:#0f141b; border:1px solid var(--bezel-hi, #3a4454); border-radius:6px; padding:7px 10px; font:400 12.5px/1.45 'IBM Plex Sans', sans-serif; color:#e7e4dc; box-shadow:0 6px 18px rgba(0,0,0,.45); pointer-events:none; }
+  .ggp-tip b{ font-weight:600; color:#fff; }
+  .ggp-tip .m{ color:var(--text-muted, #8b93a1); font-size:11.5px; }
 </style>
 <!-- GGP-FOOTER-CSS START v1.16 · 25-Nov-2026 · shared footer styles + language core, App Conventions §5b · master: Control Panel repo tools/ggp-footer -->
 <script>
@@ -416,7 +423,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
 <div class="rig">
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.43</span>
+    <span class="ver mono">v0.44</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -770,8 +777,10 @@ function drawKChart(filling) {
   dots.forEach(t => {
     const cx = XQ(t.q).toFixed(1), cy = Y(t.pace).toFixed(1);
     const tip = `Q${t.q + 1} ${y}${t.done ? '' : ' (to ' + dmy(t.to) + ', not complete)'}: ${t.n} fatal accident${t.n === 1 ? '' : 's'}, a pace of about ${Math.round(t.pace)} a year`;
-    g += t.done ? `<circle cx="${cx}" cy="${cy}" r="4" fill="#e0705f"><title>${tip}</title></circle>`
-      : `<circle cx="${cx}" cy="${cy}" r="3.6" fill="#151b23" stroke="#e0705f" stroke-width="1.6"><title>${tip}</title></circle>`;
+    // v0.44: tap, click or hover for the details (App Conventions 3e); a <title> showed on mouse hover only
+    const dotSvg = t.done ? `<circle class="pt" cx="${cx}" cy="${cy}" r="4" fill="#e0705f"/>`
+      : `<circle class="pt" cx="${cx}" cy="${cy}" r="3.6" fill="#151b23" stroke="#e0705f" stroke-width="1.6"/>`;
+    g += `<g data-tip="${esc(tip.replace(': ', '\n'))}"><circle cx="${cx}" cy="${cy}" r="11" fill="#000" fill-opacity="0"/>${dotSvg}</g>`;
   });
   const mid = avg[Math.floor((avg.length - 1) / 2)][0];
   g += `<text x="${X0}" y="${H - 5}">${avg[0][0]}</text><text x="${XA(mid).toFixed(1)}" y="${H - 5}" text-anchor="middle">${mid}</text><text x="${X1 - 8}" y="${H - 5}" text-anchor="end">${last[0]}</text>`
@@ -1282,5 +1291,35 @@ fetch('https://tally.yuki.sh/counters/wamware/tracking-piston-ga-accidents', { m
 })();
 </script>
 <!-- GGP-FOOTER-JS END -->
+<script>
+  // ---------- GGP point tips v1 (App Conventions): any SVG/HTML element with data-tip="line 1\nline 2…" shows a small card ----------
+  // Tap or click pins it (tap elsewhere, a real scroll or Esc closes); with a mouse, hovering shows it too. First line bold; a line starting "#" is muted.
+  (function(){
+    let tip = null, pinned = null, y0 = 0;
+    const box = () => { if (!tip){ tip = document.createElement('div'); tip.className = 'ggp-tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.appendChild(tip); } return tip; };
+    const escT = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const show = (el, x, y) => {
+      const t = box();
+      t.innerHTML = el.getAttribute('data-tip').split('\n').map((l, i) => i === 0 ? '<b>' + escT(l) + '</b>' : l.startsWith('#') ? '<div class="m">' + escT(l.slice(1)) + '</div>' : '<div>' + escT(l) + '</div>').join('');
+      t.hidden = false;
+      const r = t.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+      let left = x + 12, top = y + 12;
+      if (left + r.width > vw - 6) left = Math.max(6, x - r.width - 12);
+      if (top + r.height > vh - 6) top = Math.max(6, y - r.height - 12);
+      t.style.left = left + 'px'; t.style.top = top + 'px'; y0 = window.scrollY;
+    };
+    const hide = () => { if (tip) tip.hidden = true; pinned = null; };
+    document.addEventListener('click', e => {
+      const el = e.target.closest && e.target.closest('[data-tip]');
+      if (!el){ hide(); return; }
+      if (pinned === el){ hide(); return; }
+      pinned = el; show(el, e.clientX, e.clientY);
+    });
+    document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse' || pinned) return; const el = e.target.closest && e.target.closest('[data-tip]'); if (el) show(el, e.clientX, e.clientY); });
+    document.addEventListener('pointerout', e => { if (e.pointerType !== 'mouse' || pinned) return; const el = e.target.closest && e.target.closest('[data-tip]'); if (el && !(e.relatedTarget && el.contains(e.relatedTarget))) hide(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+    window.addEventListener('scroll', () => { if (tip && !tip.hidden && Math.abs(window.scrollY - y0) > 40) hide(); }, { passive: true });   // a nudge doesn't close it
+  })();
+</script>
 </body>
 </html>
