@@ -427,7 +427,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.48</span>
+    <span class="ver mono">v0.49</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -481,7 +481,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
         </div>
       </div>
       <div id="hasProfile" hidden>
-        <p class="note">Profile code <span class="code" id="codeOut"></span> · <a href="#" id="forget">use a different code</a></p>
+        <p class="note">Profile code <span class="code" id="codeOut"></span> · <a href="#" id="forget">use a different code</a> · <a href="#" id="forgot2">forgot my code</a></p>
         <div class="grid2">
           <div class="box">
             <h3>Ping me</h3>
@@ -1173,6 +1173,9 @@ $('forgotSend').onclick = async () => {
   } catch (e) { m.style.color = 'var(--amber)'; m.textContent = 'Not sent: ' + e.message; }
   $('forgotSend').disabled = false;
 };
+// v0.49: reachable with a profile loaded too (an accidental "Set up my pings" hid the Forgot link, 03-Dec-2026)
+$('forgot2').onclick = e => { e.preventDefault(); P = null; LS.set('tpga-code', null); showProfile(); render();
+  $('forgotBox').hidden = false; $('forgotBox').scrollIntoView({ block: 'center' }); $('forgotEmail').focus(); };
 $('forget').onclick = e => { e.preventDefault(); P = null; LS.set('tpga-code', null); showProfile(); render(); };
 $('save').onclick = () => saveProfile();
 $('plSave').onclick = async () => {
