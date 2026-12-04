@@ -216,6 +216,9 @@ export default async (req, context) => {
       return json(200, { status: await runPoll(context, { gapBudgetMs: 3000 }) });   // page calls get ~10 s
     }
 
+    // v0.58: what the FAA's export links answered on the last check (diagnostic; no personal data)
+    if (op === 'faa-probe') return json(200, (await B.get('faa-probe')) || { none: 'no check yet' }, { 'Cache-Control': 'no-store' });
+
     // ---- sign-in ----
     if (op === 'signin' && req.method === 'POST') {
       const body = await req.json().catch(() => ({}));

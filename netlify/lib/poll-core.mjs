@@ -13,7 +13,7 @@ import {
   blobs, sinceFor, APP_URL, casesByEventDate, casesModified, caseByNumber, casesForTail, slimCase, isPiston, fingerprint,
   sendEmail, unsubUrl, manageUrl, CAP_DAY_ALL, CAP_DAY_PROFILE, caseLine, injuryText, reportPdf, fmtDate, tailKey, family,
 } from './common.mjs';
-import { fetchFaaNotices, FAA_NOT_PISTON, FAA_PAGE, prelimId } from './faa-prelim.mjs';
+import { fetchFaaNotices, FAA_NOT_PISTON, FAA_PAGE, prelimId, probeFaa } from './faa-prelim.mjs';
 import { buildPing } from './ping-email.mjs';
 
 // v0.16 prelim entries: FAA preliminary notices (and Wayne's manual ones) for accidents NTSB hasn't listed yet.
@@ -152,6 +152,11 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
     // v0.27: FAA refuses now and then; prelim entries already listed are kept. Flag it only after 3 hours of failures.
     state.faaFailSince = state.faaFailSince || started;
     status.counts.faa = 'not read this time: ' + e.message;
+    // v0.58: about once an hour, check the FAA's new export link and the old one (blob faa-probe; GET ?op=faa-probe)
+    if (!state.faaProbeAt || Date.now() - Date.parse(state.faaProbeAt) > 55 * 60e3) {
+      state.faaProbeAt = started;
+      try { await B.set('faa-probe', await probeFaa()); } catch (pe) { /* diagnostic only */ }
+    }
     // v0.39 (Wayne, 27-Nov-2026): FAA refusals no longer count as a problem on the page; the page shows the last
     // successful FAA read in gray instead. The error stays in status.counts.faa and the function log for us.
   }

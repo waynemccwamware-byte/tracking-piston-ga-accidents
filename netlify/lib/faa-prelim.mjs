@@ -95,6 +95,26 @@ export async function fetchFaaNotices(ms = 5000) {
   throw last;
 }
 
+// v0.58 (Wayne, 04-Dec-2026): the FAA page (updated 01-Dec-2026) now links a different export, view
+// "faa_ai_prelim". About once an hour while reads fail, check that link and the old one with the app's own
+// identifying User-Agent, and keep what comes back (status, type, first lines), so we can tell whether the old view
+// was retired and what the new CSV looks like. No disguised clients: if the FAA refuses us, we ask them, not dodge it.
+export const FAA_CSV_NEW = 'https://explore.dot.gov/t/FAA/views/faa_ai_prelim/faa_ai_prelim.csv';
+export async function probeFaa(ms = 2500) {   // short: checks must stay under 15 s
+  const out = { at: new Date().toISOString(), tries: [] };
+  for (const [view, url] of [['new', FAA_CSV_NEW], ['old', FAA_CSV]]) {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+    try {
+      const r = await fetch(url, { headers: FAA_HEADERS, signal: ctl.signal, redirect: 'manual' });
+      const body = await r.text().catch(() => '');
+      out.tries.push({ view, url, status: r.status, type: r.headers.get('content-type') || '', location: r.headers.get('location') || '',
+        bytes: body.length, lines: body.split('\n').length, head: body.slice(0, 1500) });
+    } catch (e) { out.tries.push({ view, url, error: e.name === 'AbortError' ? 'timed out' : e.message }); }
+    finally { clearTimeout(t); }
+  }
+  return out;
+}
+
 // FAA lists everything (airliners, helicopters, balloons, drones…). Makes that are never piston airplanes, on top of
 // the NTSB list's own test (isPiston). FAA uses short make names ("HONDA", "HAWKER", "AMAZON").
 export const FAA_NOT_PISTON = /HELICOPTER|ROTORCRAFT|GYRO|BALLOON|AIRSHIP|BLIMP|GOODYEAR|AMAZON|ZIPLINE|WING AVIATION|DRONE|\bUAS\b|ULTRALIGHT|^HONDA|^HAWKER$|^SIKORSKY|^AGUSTA|^MCDONNELL|^SCHWEIZER|^SILLER|^AEROSPATIALE|^DASSAULT|^CANADAIR|^DE ?HAVILLAND/;

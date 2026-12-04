@@ -182,3 +182,12 @@ master box are gone. The page shows Fatal ticked when the stored rule has `fatal
 
 `op=test` adds a "Your ping settings now" block above the sample: sent to, pings on/paused, new-accident severities
 (read the same way as the page's boxes), aircraft types, watch list (first 12).
+
+## FAA export check (v0.58, 04-Dec-2026)
+
+The FAA page (updated 01-Dec-2026) now links a new export, view `faa_ai_prelim`
+(`https://explore.dot.gov/t/FAA/views/faa_ai_prelim/faa_ai_prelim.csv`). While the old view keeps failing, the
+check tries both links about once an hour with the app's own User-Agent (no disguised clients) and stores the
+answers in blob `faa-probe` (status, content type, first 1,500 characters); read them at `GET ?op=faa-probe`.
+Next step depends on the answer: new link works → write a reader for its layout; both refused → Wayne's email to
+the FAA contact, and an admin import button.
