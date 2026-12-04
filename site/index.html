@@ -427,7 +427,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.47</span>
+    <span class="ver mono">v0.48</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -469,6 +469,15 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
           <span class="note" style="margin:0">or use an existing code:</span>
           <input type="text" class="mono" id="codeIn" placeholder="XXXX-XXXX-XXXX" style="width:170px" aria-label="Profile code">
           <button class="btn sm" id="useCode" type="button">Use</button>
+        </div>
+        <p class="note" style="margin:6px 0 0"><a href="#" id="forgotLink">Forgot your code?</a></p>
+        <div id="forgotBox" hidden>
+          <p class="note" style="margin:4px 0">Enter the email address your pings go to, and we'll email you its code with a one-tap link to restore it.</p>
+          <div class="ctls">
+            <input type="email" id="forgotEmail" placeholder="you@example.com" autocomplete="email" style="width:240px" aria-label="Email address">
+            <button class="btn sm" id="forgotSend" type="button">Email me my code</button>
+          </div>
+          <p class="note" id="forgotMsg" style="margin:4px 0 0"></p>
         </div>
       </div>
       <div id="hasProfile" hidden>
@@ -1122,7 +1131,7 @@ async function mergeWithProfile() {
 
 async function loadProfile(code) {
   const r = await fetch(API + '?op=profile&code=' + encodeURIComponent(code));
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
+  if (!r.ok) { const er = new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status); er.status = r.status; throw er; }
   P = await r.json(); LS.set('tpga-code', P.code); showProfile(); await mergeWithProfile();
 }
 async function saveProfile(part, quiet) {
@@ -1148,6 +1157,21 @@ $('mkProfile').onclick = async () => {
 };
 $('useCode').onclick = async () => {
   try { await loadProfile($('codeIn').value.trim().toUpperCase()); } catch (e) { alert('No profile found: ' + e.message); }
+};
+// v0.48 (Wayne, 03-Dec-2026): "Forgot your code?" emails it to the confirmed address on the profile
+$('forgotLink').onclick = e => { e.preventDefault(); const b = $('forgotBox'); b.hidden = !b.hidden; if (!b.hidden) $('forgotEmail').focus(); };
+$('forgotSend').onclick = async () => {
+  const em = $('forgotEmail').value.trim(), m = $('forgotMsg');
+  if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(em)) { m.style.color = 'var(--amber)'; m.textContent = 'That doesn\'t look like an email address.'; return; }
+  $('forgotSend').disabled = true;
+  try {
+    const r = await fetch(API + '?op=recover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: em }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+    m.style.color = 'var(--teal)';
+    m.textContent = `If ${em} is a confirmed address on a ping profile, its code is on the way. Check your inbox (and spam) in a minute or two.`;
+  } catch (e) { m.style.color = 'var(--amber)'; m.textContent = 'Not sent: ' + e.message; }
+  $('forgotSend').disabled = false;
 };
 $('forget').onclick = e => { e.preventDefault(); P = null; LS.set('tpga-code', null); showProfile(); render(); };
 $('save').onclick = () => saveProfile();
@@ -1175,8 +1199,17 @@ $('test').onclick = async () => {
 };
 
 
-const saved = LS.get('tpga-code');
-if (saved) loadProfile(saved).catch(() => { LS.set('tpga-code', null); showProfile(); }); else showProfile();
+// v0.48: a ?code= link (from the "Forgot your code?" email) restores that profile on this device, then leaves the
+// address bar. The saved code is forgotten only when the server says the profile doesn't exist (404); before v0.48
+// any failure (network blip, server hiccup) wiped it, which is how a code could get lost.
+const linkCode = (new URLSearchParams(location.search).get('code') || '').trim().toUpperCase();
+if (linkCode) { try { const u = new URL(location.href); u.searchParams.delete('code'); history.replaceState(null, '', u); } catch (e) {} }
+const saved = linkCode || LS.get('tpga-code');
+if (saved) loadProfile(saved).then(() => { if (linkCode) flash('Ping profile restored on this device.'); }).catch(e => {
+  if (linkCode) { alert('That code link didn\'t work: ' + e.message); const prev = LS.get('tpga-code'); if (prev && prev !== linkCode) { loadProfile(prev).catch(() => showProfile()); return; } }
+  else if (e.status === 404 || e.status === 400) LS.set('tpga-code', null);
+  showProfile();
+}); else showProfile();
 WL.forEach(checkWatch);
 loadFeed();
 })();

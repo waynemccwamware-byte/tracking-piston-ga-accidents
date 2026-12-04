@@ -14,6 +14,8 @@
 //   POST ?op=refresh                  run the check now (at most once every 10 minutes)
 //   POST ?op=prelim-add&code=…        add a manual prelim entry (owner's profile only, v0.16)
 //   POST ?op=prelim-del&code=…        remove a prelim entry (owner's profile only)
+//   POST ?op=recover  {email}         "Forgot my code?": emails the code(s) of every profile with that confirmed
+//                                     address (v0.48). Same answer whether or not one exists.
 //
 // An alert profile is keyed by a 12-character code, like Day's Flight Schedule's sync code: anyone
 // with the code can see and change that profile. Good enough for one user now; a public version
@@ -141,6 +143,36 @@ export default async (req, context) => {
       users.push(p.code);
       await B.set('users', users);
       return json(200, pub(p));
+    }
+
+    // v0.48 (Wayne, 03-Dec-2026): "Forgot my code?". Emails the codes of every profile whose CONFIRMED address
+    // matches (the confirm link proved the address is theirs), each with a one-tap link that restores it.
+    // The answer is the same whether or not a profile exists, so this can't be used to test addresses.
+    // Limits: one request per address every 2 minutes; 20 recovery emails a day in all (Resend free plan: 100 a day).
+    if (op === 'recover' && req.method === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      const e = String(body.email || '').trim().toLowerCase();
+      if (!/^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/.test(e)) return json(400, { error: 'That isn\'t an email address' });
+      const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(e)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+      const day = new Date().toISOString().slice(0, 10);
+      const rl = (await B.get('recover')) || {};
+      if (rl.day !== day) { rl.day = day; rl.n = 0; rl.last = {}; }
+      if (rl.last[h] && Date.now() - rl.last[h] < 120e3) return json(429, { error: 'Asked less than 2 minutes ago. Check your inbox (and spam).' });
+      if (rl.n >= 20) return json(429, { error: 'Too many code requests today. Try again tomorrow.' });
+      rl.last[h] = Date.now();
+      const codes = (await B.get('users')) || [];
+      const mine = (await Promise.all(codes.map(c => B.get('user/' + c).catch(() => null))))
+        .filter(q => q && q.email && q.emailVerified !== false && String(q.email).trim().toLowerCase() === e);
+      if (mine.length) {
+        rl.n++;
+        const list = mine.map(q => `${q.code}${(q.watches || []).length ? ` (${q.watches.length} watch${q.watches.length > 1 ? 'es' : ''})` : ''}\nOpen it on this device: ${APP_URL}?code=${q.code}`).join('\n\n');
+        await sendEmail(mine[0].email, {
+          title: `Your ping code${mine.length > 1 ? 's' : ''} for Tracking Piston GA Accidents`,
+          body: `Someone (hopefully you) asked for the ping code${mine.length > 1 ? 's' : ''} for this address.\n\n${list}\n\nTap the link on each phone or computer you use, or type the code into "use an existing code" in Pings (section 1). Keep the code private: anyone with it can change your pings.\n\nIf you didn't ask, ignore this email; nothing has changed.`,
+        });
+      }
+      await B.set('recover', rl);
+      return json(200, { ok: true });
     }
 
     // links from emails (GET, answered with a small page)

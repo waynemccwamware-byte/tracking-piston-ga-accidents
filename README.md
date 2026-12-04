@@ -107,3 +107,12 @@ once a quarter ended 14+ days ago, open while it's under way. Y axis from 0; the
 width. No "better/worse than trend" text for now (Wayne, 26-Nov-2026). `site/data/trend.json`: `years.S` / `years.T`
 (fatal accidents a year, 2000 on) and `qshare`; rebuild each January with
 `python3 tools/build-trend.py <piston-ga-stats>/site/data/accidents.json`.
+
+## Forgot my code (v0.48, 03-Dec-2026)
+
+- "Forgot your code?" under "use an existing code" in Pings: the user enters their email; `POST ?op=recover` emails the
+  code of every profile whose **confirmed** address matches, each with a `?code=` link that restores it on that device
+  (the page loads the profile, then removes `code` from the address bar). The answer is the same whether or not a
+  profile exists. Limits: one request per address every 2 minutes, 20 recovery emails a day in all (Blob `recover`).
+- Fix: on page load the saved code was forgotten after *any* failed profile fetch (network blip, server error), which
+  could lose a user's code. Now it's forgotten only when the server says the profile doesn't exist (404/400).
