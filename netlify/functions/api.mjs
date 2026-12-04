@@ -251,8 +251,8 @@ export default async (req, context) => {
       await save(B, p);
       const link = `${APP_URL}#s=${p.code}.${lt}`;
       const r = await sendEmail(p.email, {
-        title: `${code} is your sign-in code for Tracking Piston GA Accidents`,
-        body: `Your sign-in code: ${code}\n\nType it into the app, or tap this link (it signs in the page where you asked, whichever browser it opens in):\n${link}\n\nBoth work for ${SIGNIN_MIN} minutes. Signing in also starts your pings to this address.\n\nIf you didn't ask for this, ignore this email; nothing changes.`,
+        title: 'Sign in to Tracking Piston GA Accidents',   // v0.55: link first, code demoted (Wayne, 04-Dec-2026)
+        body: `Tap to sign in:\n${link}\n\nThe page where you asked signs itself in, whichever browser this link opens in. Signing in also starts your pings to this address. The link works for ${SIGNIN_MIN} minutes.\n\nIf you didn't ask for this, ignore this email; nothing changes.\n\nOr type this code in the app: ${code}`,
       });
       if (!r.ok) return json(502, { error: 'The email didn\'t go out: ' + (r.why || 'HTTP ' + r.status) });
       return json(200, { ok: true, minutes: SIGNIN_MIN, rid });

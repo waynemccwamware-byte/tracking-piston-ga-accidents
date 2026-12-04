@@ -164,3 +164,9 @@ On iPhone, Gmail opens links in Chrome (or its own browser), so the link used to
 (survives a reload) and calls `POST ?op=waiting {rid}` every 3 s while in view, and at once when the page comes back
 into view. Verifying (link or code) marks the request approved; the waiting page then gets its own session. The
 browser the link opened in is signed in too. Works across devices (ask on the Mac, tap the link on the phone).
+
+## Code demoted (v0.55, 04-Dec-2026)
+
+Sign-in email: subject "Sign in to Tracking Piston GA Accidents", the link first, the 6-digit code on one line at the
+bottom. Waiting page: "Check your email … and tap the link", with a small "enter the code instead" that opens the code
+box. The code stays as the fallback for when the asking page is gone by the time the link is tapped.

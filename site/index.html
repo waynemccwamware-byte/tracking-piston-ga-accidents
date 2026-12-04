@@ -252,6 +252,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
 .msg{ font-size:12px; margin-top:6px; min-height:1em; color:var(--teal); }
 .msg.bad{ color:var(--alert); }
 .msg:empty{ display:none; }
+.ctls[hidden]{ display:none; }
 .pm label.ck{ margin:3px 0; }
 .pm .chips{ gap:2px 12px; margin:0 0 4px; }
 .pm .chips label.ck{ margin:0; }
@@ -431,7 +432,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.54</span>
+    <span class="ver mono">v0.55</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -476,12 +477,12 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
           </div>
         </div>
         <div id="siStep2" hidden>
-          <p class="note">We emailed a 6-digit code to <b id="siTo"></b>. Type it here, or tap the link in that email: this page signs in by itself, whichever browser the link opens in.</p>
-          <div class="ctls">
+          <p class="note" style="margin:0">Check your email at <b id="siTo"></b> and tap the link. This page signs itself in, whichever browser the link opens in.</p>
+          <div class="ctls" id="siCodeRow" hidden style="margin-top:6px">
             <input type="text" id="siOtp" class="mono" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" style="width:110px;letter-spacing:.12em" aria-label="6-digit code">
             <button class="btn primary" id="siVerify" type="button">Sign in</button>
           </div>
-          <p class="note" style="margin:6px 0 0"><a href="#" id="siResend">Send a new code</a> · <a href="#" id="siBack">use a different address</a></p>
+          <p class="note" style="margin:6px 0 0"><a href="#" id="siCodeLink">enter the code instead</a> · <a href="#" id="siResend">send a new email</a> · <a href="#" id="siBack">use a different address</a></p>
         </div>
         <p class="note" id="siMsg" style="margin:4px 0 0"></p>
       </div>
@@ -1144,7 +1145,7 @@ async function saveProfile(part, quiet) {
 $('rSev').addEventListener('change', () => saveProfile());
 
 const siMsg = (t, bad) => { const m = $('siMsg'); m.style.color = bad ? 'var(--amber)' : 'var(--teal)'; m.textContent = t || ''; };
-function siReset() { stopWaiting(); LS.set('tpga-pending', null); $('siStep1').hidden = false; $('siStep2').hidden = true; $('siOtp').value = ''; siMsg(''); }
+function siReset() { stopWaiting(); LS.set('tpga-pending', null); $('siStep1').hidden = false; $('siStep2').hidden = true; $('siCodeRow').hidden = true; $('siOtp').value = ''; siMsg(''); }
 // v0.54 (Wayne, 04-Dec-2026): after Ping me, this page waits for the emailed link to be tapped. The link may open in
 // another browser (Gmail picks Chrome) or on another device; this page still signs itself in. Checks every 3 s while
 // the page is in view, and at once when you come back to it.
@@ -1176,13 +1177,13 @@ async function sendCode() {
     LS.set('tpga-pending', JSON.stringify({ rid: d.rid, email: em, exp: Date.now() + (d.minutes || 30) * 60e3 }));
     startWaiting();
     $('siTo').textContent = em; $('siStep1').hidden = true; $('siStep2').hidden = false; siMsg('');
-    $('siOtp').focus();
   } catch (e) { siMsg(e.message, true); }
   $('siGo').disabled = false;
 }
 $('siGo').onclick = sendCode;
 $('siEmail').onkeydown = e => { if (e.key === 'Enter') sendCode(); };
-$('siResend').onclick = e => { e.preventDefault(); sendCode().then(() => { if (!$('siStep2').hidden && !$('siMsg').textContent) siMsg('New code sent; use the newest email.'); }); };
+$('siResend').onclick = e => { e.preventDefault(); sendCode().then(() => { if (!$('siStep2').hidden && !$('siMsg').textContent) siMsg('New email sent; use the newest one.'); }); };
+$('siCodeLink').onclick = e => { e.preventDefault(); $('siCodeRow').hidden = false; $('siOtp').focus(); };
 $('siBack').onclick = e => { e.preventDefault(); siReset(); $('siEmail').focus(); };
 async function verifyOtp() {
   const otp = $('siOtp').value.replace(/\D/g, '');
