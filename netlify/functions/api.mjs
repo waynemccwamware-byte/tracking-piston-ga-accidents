@@ -13,6 +13,8 @@
 //   POST ?op=refresh                  run the check now (at most once every 10 minutes)
 //   POST ?op=signin  {email}          send the sign-in email
 //   POST ?op=verify  {email, otp} | {id, lt} | {id, mt}  -> {session, profile}
+//   POST ?op=waiting {rid}            the page that asked polls this; once the emailed link is tapped anywhere
+//                                     (another browser or device), it gets its session too (v0.54)
 //   POST ?op=migrate {code}           a browser still holding a pre-v0.51 code gets a session (until 01-Feb-2027)
 //   GET  ?op=unsub&code=…&t=… · ?op=confirm&code=…&t=…   links in emails already sent (HTML page)
 //   With header X-Session: <id>.<token>:
@@ -240,15 +242,20 @@ export default async (req, context) => {
         await count(B, 'new', e);
       }
       const code = otp6(), lt = rnd(24, TOK);
-      p.signin = { oh: await sha(code), lh: await sha(lt), exp: Date.now() + SIGNIN_MIN * 60e3, tries: 0 };
+      // v0.54 (Wayne, 04-Dec-2026): the asking page gets a request id and waits; tapping the emailed link anywhere
+      // approves it, so the browser that asked signs in even when Gmail opens the link in Chrome.
+      if (p.signin && p.signin.rid) await B.del('req/' + p.signin.rid).catch(() => {});
+      const rid = rnd(32, TOK);
+      p.signin = { oh: await sha(code), lh: await sha(lt), exp: Date.now() + SIGNIN_MIN * 60e3, tries: 0, rid };
+      await B.set('req/' + rid, { id: p.code, exp: p.signin.exp, ok: false });
       await save(B, p);
       const link = `${APP_URL}#s=${p.code}.${lt}`;
       const r = await sendEmail(p.email, {
         title: `${code} is your sign-in code for Tracking Piston GA Accidents`,
-        body: `Your sign-in code: ${code}\n\nType it into the app, or tap this link to sign in on the device where you open it:\n${link}\n\nBoth work for ${SIGNIN_MIN} minutes. Signing in also starts your pings to this address.\n\nIf you didn't ask for this, ignore this email; nothing changes.`,
+        body: `Your sign-in code: ${code}\n\nType it into the app, or tap this link (it signs in the page where you asked, whichever browser it opens in):\n${link}\n\nBoth work for ${SIGNIN_MIN} minutes. Signing in also starts your pings to this address.\n\nIf you didn't ask for this, ignore this email; nothing changes.`,
       });
       if (!r.ok) return json(502, { error: 'The email didn\'t go out: ' + (r.why || 'HTTP ' + r.status) });
-      return json(200, { ok: true, minutes: SIGNIN_MIN });
+      return json(200, { ok: true, minutes: SIGNIN_MIN, rid });
     }
 
     if (op === 'verify' && req.method === 'POST') {
@@ -271,6 +278,10 @@ export default async (req, context) => {
       }
       const first = p.emailVerified === false;
       if (first) { p.emailVerified = true; p.emailOn = true; }
+      if (p.signin && p.signin.rid) {   // v0.54: the waiting page may sign in now (link or code)
+        const rq = await B.get('req/' + p.signin.rid);
+        if (rq) await B.set('req/' + p.signin.rid, { ...rq, ok: true });
+      }
       delete p.signin;
       p.etoken = p.etoken || rnd(24, TOK);
       p.mtoken = p.mtoken || rnd(24, TOK);
@@ -278,6 +289,20 @@ export default async (req, context) => {
       await count(B, first ? 'confirmed' : 'back', p.email);
       p._owner = await ownerOf(p.email);
       return json(200, pub(p, { session: await newSession(B, p.code), first }));
+    }
+
+    if (op === 'waiting' && req.method === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      const rid = String(body.rid || '');
+      if (!/^[a-z0-9]{32}$/.test(rid)) return json(400, { error: 'Bad request' });
+      const rq = await B.get('req/' + rid);
+      if (!rq || Date.now() > rq.exp) return json(410, { error: 'That sign-in request has expired. Send a new code.' });
+      if (!rq.ok) return json(200, { waiting: true });
+      await B.del('req/' + rid);
+      const p = await B.get('user/' + rq.id);
+      if (!p) return json(410, { error: 'Account not found' });
+      p._owner = await ownerOf(p.email);
+      return json(200, pub(p, { session: await newSession(B, p.code) }));
     }
 
     if (op === 'migrate' && req.method === 'POST') {

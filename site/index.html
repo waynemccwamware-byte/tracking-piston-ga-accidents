@@ -431,7 +431,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.53</span>
+    <span class="ver mono">v0.54</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -476,7 +476,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
           </div>
         </div>
         <div id="siStep2" hidden>
-          <p class="note">We emailed a 6-digit code to <b id="siTo"></b>. Type it here, or tap the link in that email.</p>
+          <p class="note">We emailed a 6-digit code to <b id="siTo"></b>. Type it here, or tap the link in that email: this page signs in by itself, whichever browser the link opens in.</p>
           <div class="ctls">
             <input type="text" id="siOtp" class="mono" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" style="width:110px;letter-spacing:.12em" aria-label="6-digit code">
             <button class="btn primary" id="siVerify" type="button">Sign in</button>
@@ -1144,7 +1144,26 @@ async function saveProfile(part, quiet) {
 $('rSev').addEventListener('change', () => saveProfile());
 
 const siMsg = (t, bad) => { const m = $('siMsg'); m.style.color = bad ? 'var(--amber)' : 'var(--teal)'; m.textContent = t || ''; };
-function siReset() { $('siStep1').hidden = false; $('siStep2').hidden = true; $('siOtp').value = ''; siMsg(''); }
+function siReset() { stopWaiting(); LS.set('tpga-pending', null); $('siStep1').hidden = false; $('siStep2').hidden = true; $('siOtp').value = ''; siMsg(''); }
+// v0.54 (Wayne, 04-Dec-2026): after Ping me, this page waits for the emailed link to be tapped. The link may open in
+// another browser (Gmail picks Chrome) or on another device; this page still signs itself in. Checks every 3 s while
+// the page is in view, and at once when you come back to it.
+let waitT = null;
+const pdGet = () => { try { return JSON.parse(LS.get('tpga-pending') || 'null'); } catch (e) { return null; } };
+function stopWaiting() { clearInterval(waitT); waitT = null; document.removeEventListener('visibilitychange', waitNow); }
+async function waitNow() {
+  const pd = pdGet();
+  if (!pd || P) { stopWaiting(); return; }
+  if (document.hidden) return;
+  if (Date.now() > pd.exp) { siReset(); siMsg('That code has expired. Send a new one.', true); return; }
+  try {
+    const r = await fetch(API + '?op=waiting', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rid: pd.rid }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 410) { siReset(); siMsg(d.error || 'That sign-in request has expired.', true); return; }
+    if (r.ok && d.session) { stopWaiting(); await signedIn(d); }
+  } catch (e) { /* try again on the next tick */ }
+}
+function startWaiting() { stopWaiting(); waitT = setInterval(waitNow, 3000); document.addEventListener('visibilitychange', waitNow); }
 async function sendCode() {
   const em = $('siEmail').value.trim();
   if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(em)) { siMsg('That doesn\'t look like an email address.', true); return; }
@@ -1154,6 +1173,8 @@ async function sendCode() {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
     LS.set('tpga-email', em);
+    LS.set('tpga-pending', JSON.stringify({ rid: d.rid, email: em, exp: Date.now() + (d.minutes || 30) * 60e3 }));
+    startWaiting();
     $('siTo').textContent = em; $('siStep1').hidden = true; $('siStep2').hidden = false; siMsg('');
     $('siOtp').focus();
   } catch (e) { siMsg(e.message, true); }
@@ -1219,7 +1240,7 @@ $('test').onclick = async () => {
       const r = await fetch(API + '?op=verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: h[2], [h[1] === 's' ? 'lt' : 'mt']: h[3] }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
-      await signedIn(d); if (!toCase) $('secPings').scrollIntoView({ block: 'start' }); return;
+      await signedIn(d, h[1] === 's' ? `Signed in as ${d.email}. If you asked from another browser or device, it signs in too.` : null); if (!toCase) $('secPings').scrollIntoView({ block: 'start' }); return;
     } catch (e) { if (!LS.get(SESS)) { showProfile(); siMsg(e.message, true); return; } }
   }
   if (LS.get(SESS)) {
@@ -1236,6 +1257,9 @@ $('test').onclick = async () => {
   }
   const lastEmail = LS.get('tpga-email'); if (lastEmail) $('siEmail').value = lastEmail;
   showProfile();
+  const pd = pdGet();   // v0.54: still waiting from before a reload
+  if (pd && Date.now() < pd.exp) { $('siTo').textContent = pd.email; $('siStep1').hidden = true; $('siStep2').hidden = false; startWaiting(); waitNow(); }
+  else if (pd) LS.set('tpga-pending', null);
 })();
 WL.forEach(checkWatch);
 loadFeed();

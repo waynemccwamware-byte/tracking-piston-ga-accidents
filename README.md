@@ -156,3 +156,11 @@ Control Panel's pop-up each keep their own storage (and iOS can clear it), so co
 - **poll-core** now writes each profile onto a fresh read (watch state, ping log, send count only), so a sign-in or
   settings change made during a check isn't undone.
 - Removed: `profile-new`, `recover`, `signup`, `confirm-again`, code-based access.
+
+## The emailed link signs in the page that asked (v0.54, 04-Dec-2026)
+
+On iPhone, Gmail opens links in Chrome (or its own browser), so the link used to sign in the wrong browser. Now
+`op=signin` returns a request id (`rid`, blob `req/<rid>`); the asking page keeps it in localStorage `tpga-pending`
+(survives a reload) and calls `POST ?op=waiting {rid}` every 3 s while in view, and at once when the page comes back
+into view. Verifying (link or code) marks the request approved; the waiting page then gets its own session. The
+browser the link opened in is signed in too. Works across devices (ask on the Mac, tap the link on the phone).
