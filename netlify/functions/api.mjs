@@ -370,7 +370,7 @@ export default async (req, context) => {
       const r = await sendEmail(p.email, c ? buildPing([{ kind: 'new', c }], { unsub: unsubUrl(p), manage: manageUrl(p), test: true }) : {
         title: 'Test ping from Tracking Piston GA Accidents',
         body: 'If you can read this, pings for this alert profile reach you by email.',
-        click: APP_URL, unsub: unsubUrl(p), manage: manageUrl(p),
+        click: manageUrl(p), unsub: unsubUrl(p), manage: manageUrl(p),
       });
       return json(r.ok ? 200 : 502, r);
     }

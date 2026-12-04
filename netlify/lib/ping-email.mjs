@@ -12,7 +12,10 @@ import { APP_URL, fmtDate, injuryText, reportPdf } from './common.mjs';
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const caseUrl = c => `https://web.ntsb.gov/investigations/?ntsbnumber=${encodeURIComponent(c.ntsb)}`;
 const regUrl = t => `https://registry.faa.gov/AircraftInquiry/Search/NNumberResult?nNumberTxt=${encodeURIComponent(t)}`;
-const appUrl = id => APP_URL + '?case=' + encodeURIComponent(id);
+// v0.52 (Wayne, 03-Dec-2026): "Open in the app" also signs in (the same #m= token as Manage my pings), so it works in
+// whichever browser the mail app opens
+let FRAG = '';
+const appUrl = id => APP_URL + '?case=' + encodeURIComponent(id) + FRAG;
 // same rule as the page's reportLabel: the newest report past NTSB's initial notice
 const reportLabel = c => !c.mkey ? '' : (c.status === 'Completed' || /final/i.test(c.profile || '')) ? 'NTSB final report (PDF)'
   : /factual/i.test(c.profile || '') ? 'NTSB factual report (PDF)' : /prelim/i.test(c.profile || '') ? 'NTSB preliminary report (PDF)' : '';
@@ -59,6 +62,7 @@ function rows(it) {
 }
 
 export function buildPing(items, { unsub = '', manage = '', test = false } = {}) {
+  FRAG = manage.includes('#m=') ? manage.slice(manage.indexOf('#m=')) : '';
   const hs = items.map(head);
   const nF = hs.filter(h => h.fatal && !/^Watch/.test(h.tag)).length, nW = items.filter(i => i.kind === 'watch').length, nN = items.length - nF - nW;
   const one = h => `${h.tag}: ${h.ac} ${h.reg}`;
