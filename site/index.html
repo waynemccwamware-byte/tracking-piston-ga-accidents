@@ -255,6 +255,12 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
 .ctls[hidden]{ display:none; }
 .pm label.ck{ margin:3px 0; }
 .pm .chips{ gap:2px 12px; margin:0 0 4px; }
+.scopes{ display:grid; grid-template-columns:auto 1fr; gap:5px 10px; align-items:center; font-size:13px; margin:0 0 2px; }
+.scopes > span{ color:var(--text-dim, var(--text)); }
+.scopes .seg{ justify-self:start; }
+.scopes .seg button{ min-width:0; }
+.scopes > div:last-child{ justify-self:start; }
+.scopes .pick-btn{ margin:0; }
 .pm .chips label.ck{ margin:0; }
   /* v0.44 (01-Dec-2026): pace dots show their details on tap, click or hover */
   /* GGP point tips v1 (01-Dec-2026, App Conventions): tap or click a chart point for its details; hover shows it with a mouse */
@@ -460,7 +466,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.61</span>
+    <span class="ver mono">v0.62</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -519,17 +525,18 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
         <p class="note" style="margin:0 0 4px">Pinging <b id="meEmail"></b> · <a href="#" id="signOut">sign out</a></p>
         <div class="pm">
           <label class="ck"><input type="checkbox" id="pEmail"> <span><b>Pings on</b> (untick to pause)</span></label>
-          <!-- v0.56 (Wayne, 04-Dec-2026): one set of boxes; no "Other new accidents" master box, no separate "Every fatal" line -->
-          <p class="note" style="margin:6px 0 2px">Ping me for new accidents (piston fixed-wing, US) that are:</p>
-          <div class="chips" id="rSev" style="margin-left:2px">
-            <label class="ck"><input type="checkbox" value="Fatal"> Fatal</label>
-            <label class="ck"><input type="checkbox" value="Serious"> Serious</label>
-            <label class="ck"><input type="checkbox" value="Minor"> Minor</label>
-            <label class="ck"><input type="checkbox" value="None"> No injuries</label>
+          <!-- v0.62 (Wayne, 04-Dec-2026): one switch per severity — Off / All types / My types — and one "My types" list.
+               Wayne's example: Fatal = All types, Serious = My types (Cirrus SR, Diamond). -->
+          <p class="note" style="margin:6px 0 4px">Ping me about new accidents (piston fixed-wing, US):</p>
+          <div class="scopes" id="rScope">
+            <span>Fatal</span><div class="seg sm" data-sev="Fatal"><button type="button" data-v="off">Off</button><button type="button" data-v="any">All types</button><button type="button" data-v="mine">My types</button></div>
+            <span>Serious</span><div class="seg sm" data-sev="Serious"><button type="button" data-v="off">Off</button><button type="button" data-v="any">All types</button><button type="button" data-v="mine">My types</button></div>
+            <span>Minor</span><div class="seg sm" data-sev="Minor"><button type="button" data-v="off">Off</button><button type="button" data-v="any">All types</button><button type="button" data-v="mine">My types</button></div>
+            <span>No injuries</span><div class="seg sm" data-sev="None"><button type="button" data-v="off">Off</button><button type="button" data-v="any">All types</button><button type="button" data-v="mine">My types</button></div>
+            <span>My types</span><div><button type="button" class="pick-btn" id="rFamBtn" aria-expanded="false"><span class="pv" id="rFamSum">None picked</span><span class="caret">▾</span></button></div>
           </div>
-          <button type="button" class="pick-btn" id="rFamBtn" aria-expanded="false"><span class="pv" id="rFamSum">Any type</span><span class="caret">▾</span></button>
           <div id="rFamPanel" hidden></div>
-          <label class="ck" style="margin-top:6px"><input type="checkbox" checked disabled> <span>Plus any change on my watch list</span></label>
+          <label class="ck" style="margin-top:4px"><input type="checkbox" checked disabled> <span>Plus any change on my watch list</span></label>
         </div>
         <div class="ctls" style="margin-top:8px">
           <button class="btn sm" id="test" type="button">Send a test ping</button>
@@ -665,7 +672,13 @@ let P = null;   // the signed-in account (v0.51: the account is the email addres
 const pingsOn = () => !!(P && P.email && P.emailOn);
 // v0.56: which severities ping. The server's older "every fatal" flag counts as Fatal ticked; newOn with no
 // severities listed means all four. Saving writes fatal:false + newOn/sev, which pings the same accidents.
-const sevOn = r => { r = r || {}; const o = new Set(r.newOn ? ((r.sev || []).length ? r.sev : ['Fatal', 'Serious', 'Minor', 'None']) : []); if (r.fatal !== false) o.add('Fatal'); return o; };
+// v0.62: same reading as the server's scopeOf (common.mjs): one scope per severity, older settings converted
+const SEVS = ['Fatal', 'Serious', 'Minor', 'None'];
+const scopeOf = r => { r = r || {}; const ok = v => (v === 'any' || v === 'mine' ? v : 'off');
+  if (r.scope && typeof r.scope === 'object') return Object.fromEntries(SEVS.map(k => [k, ok(r.scope[k])]));
+  const s = { Fatal: 'off', Serious: 'off', Minor: 'off', None: 'off' };
+  if (r.newOn) for (const k of ((r.sev || []).length ? r.sev : SEVS)) if (k in s) s[k] = (r.fams || []).length ? 'mine' : 'any';
+  if (r.fatal !== false) s.Fatal = 'any'; return s; };
 const NUDGE = `<div class="wnudge">Watching on this device. <a href="#secPings">Enter your email in Pings</a> to get an email when it changes.</div>`;
 const maskEmail = e => { const [u, d] = String(e || '').split('@'); return d ? `${u.slice(0, 1)}…@${d}` : ''; };
 // The amber strip says what you'd get, or what you're getting (Wayne, 27-Nov-2026)
@@ -674,8 +687,9 @@ function drawStrip() {
   if (!P) { txt = 'Get an email when a fatal piston accident is posted'; go = 'Set up pings →'; }
   else if (!P.emailOn) { txt = `Pings to ${maskEmail(P.email)} are paused`; go = 'Pings →'; }
   else {
-    const sv = [...sevOn(P.rules)].map(x => ({ Fatal: 'fatal', Serious: 'serious', Minor: 'minor', None: 'no-injury' })[x]);
-    const n = (P.watches || []).length, what = [sv.length ? (sv.length === 4 ? 'all' : sv.join(', ')) + ' accidents' : '', n ? `${n} watch${n === 1 ? '' : 'es'}` : ''].filter(Boolean);
+    const sc = scopeOf(P.rules), nm = { Fatal: 'fatal', Serious: 'serious', Minor: 'minor', None: 'no-injury' };
+    const sv = SEVS.filter(k => sc[k] !== 'off').map(k => nm[k] + (sc[k] === 'mine' ? ' (my types)' : ''));
+    const n = (P.watches || []).length, what = [sv.length ? sv.join(', ') + ' accidents' : '', n ? `${n} watch${n === 1 ? '' : 'es'}` : ''].filter(Boolean);
     txt = `Pinging ${maskEmail(P.email)}: ${what.join(' + ') || 'nothing selected yet'}`; go = 'Change →';
   }
   $('pingStripTxt').textContent = txt; $('pingStripGo').textContent = go;
@@ -964,7 +978,7 @@ const TWINS = new Set(['Baron 55/58','Duchess 76','Travel Air 95','310/320','335
 const QUICK = { all: ['All types', () => []], ps: ['All piston singles', () => FAMS.filter(f => !TWINS.has(f))], pm: ['All piston twins', () => FAMS.filter(f => TWINS.has(f))] };
 const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
 // v0.18: one type picker, used twice: section 1's list filter (st.fams) and section 3's ping rule (P.rules.fams).
-function makePicker({ btn, panel, sum, get, set, counts, anyLabel, note, emptyFoot, after }) {
+function makePicker({ btn, panel, sum, get, set, counts, anyLabel, note, emptyFoot, after, short }) {
   const draw = () => {
     const sel = get(), n = counts ? (st.famN || {}) : null, S = new Set(sel);
     const rn = v => (n ? `<span class="rn">${v || 0}</span>` : '');
@@ -987,6 +1001,13 @@ function makePicker({ btn, panel, sum, get, set, counts, anyLabel, note, emptyFo
   };
   const summary = () => {
     const sel = get(), q = Object.values(QUICK).find(([, fn]) => sel.length && sameSet(sel, fn()));
+    if (short && sel.length) {   // v0.62: "My types" reads as names, whole makes as "Diamond (all)"
+      const S = new Set(sel), parts = [];
+      for (const b of [...new Set(FAMB.map(x => x[0]))]) { const fs = FAMB.filter(x => x[0] === b).map(x => x[1]), on = fs.filter(f => S.has(f));
+        if (fs.length > 1 && on.length === fs.length) parts.push(b + ' (all)'); else parts.push(...on); }
+      if (S.has(OTHER)) parts.push(OTHER);
+      $(sum).textContent = parts.join(', '); return;
+    }
     $(sum).textContent = !sel.length ? anyLabel : q ? q[0] : sel.length === 1 ? sel[0] : `${sel.length} types`;
   };
   const changed = v => { set(v); summary(); draw(); after(); };
@@ -1008,7 +1029,7 @@ const listPick = makePicker({ btn: 'famBtn', panel: 'famPanel', sum: 'famSum', g
   counts: true, anyLabel: 'All types', note: 'grey numbers: accidents in this list', emptyFoot: 'All types shown.',
   after: () => { st.shown = 5; keepFilters(); render(); } });
 const rulePick = makePicker({ btn: 'rFamBtn', panel: 'rFamPanel', sum: 'rFamSum', get: () => (P ? P.rules.fams : []), set: v => { if (P) P.rules.fams = v; },
-  counts: false, anyLabel: 'Any type', note: 'saved as you pick', emptyFoot: 'Any type pings.', after: () => { if (P) saveProfile(); } });
+  counts: false, anyLabel: 'None picked', note: 'used by the rows set to My types; saved as you pick', emptyFoot: 'No types picked yet.', short: true, after: () => { if (P) saveProfile(); } });
 $('q').oninput = e => { st.q = e.target.value; st.shown = 5; render(); };
 $('moreBtn').onclick = () => { st.shown += 20; render(); };   // v0.38: 5 at first, then 20 more a tap
 $('list').addEventListener('click', async e => {
@@ -1053,8 +1074,8 @@ function showProfile() {
   $('plAdd').hidden = !P.owner; $('faaImp').hidden = !P.owner;
   $('emailNote').textContent = (P.emailReady ? 'Each ping has a stop link and a Manage my pings link. ' : 'Email sending is still being set up; pings start once it is ready. ')
     + 'Your address is used only for your pings and sign-in codes, never shared or sold.';
-  const shown = sevOn(P.rules);
-  [...$('rSev').querySelectorAll('input')].forEach(i => { i.checked = shown.has(i.value); });
+  const sc = scopeOf(P.rules);
+  $('rScope').querySelectorAll('[data-sev]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === sc[g.dataset.sev]))));
   $('pEmail').checked = !!P.emailOn;
   drawChips();
   $('log').innerHTML = (P.log || []).map(l => `<li>${dmyT(l.at)} · ${esc(l.text)}</li>`).join('') || '<li>None yet.</li>';
@@ -1179,8 +1200,7 @@ async function signedIn(d, note) {
 }
 async function saveProfile(part, quiet) {
   const body = part || {
-    rules: (() => { const sev = [...$('rSev').querySelectorAll('input:checked')].map(i => i.value);
-                    return { ...P.rules, fatal: false, newOn: sev.length > 0, sev }; })(),
+    rules: { scope: Object.fromEntries([...$('rScope').querySelectorAll('[data-sev]')].map(g => [g.dataset.sev, (g.querySelector('[aria-pressed="true"]') || {}).dataset?.v || 'off'])), fams: P.rules.fams || [] },
     emailOn: $('pEmail').checked,
   };
   try { P = await authed('profile', body); showProfile(); if (!quiet) flash('Saved.'); }
@@ -1188,7 +1208,11 @@ async function saveProfile(part, quiet) {
 }
 // changes save as they're made (v0.51; no Save button)
 ['pEmail'].forEach(id => $(id).addEventListener('change', () => saveProfile()));
-$('rSev').addEventListener('change', () => saveProfile());
+$('rScope').addEventListener('click', e => {   // v0.62: a severity's switch
+  const b = e.target.closest('[data-sev] button'); if (!b) return;
+  b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  saveProfile();
+});
 
 const siMsg = (t, bad) => { const m = $('siMsg'); m.style.color = bad ? 'var(--amber)' : 'var(--teal)'; m.textContent = t || ''; };
 function siReset() { stopWaiting(); LS.set('tpga-pending', null); $('siStep1').hidden = false; $('siStep2').hidden = true; $('siCodeRow').hidden = true; $('siOtp').value = ''; siMsg(''); }

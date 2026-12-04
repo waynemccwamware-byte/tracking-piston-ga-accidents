@@ -290,3 +290,18 @@ export const reportPdf = c => c.mkey ? `https://data.ntsb.gov/carol-repgen/api/A
 export const json = (status, body, extra = {}) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra },
 });
+
+// v0.62 (Wayne, 04-Dec-2026): ping rules are one scope per severity — off, any type, or "my types" (rules.fams).
+// Wayne's example: fatal = any type, serious = my types (Cirrus SR, Diamond). Older settings ({fatal, newOn, sev, fams})
+// are read as: fatal flag → Fatal any; newOn → each listed severity (all four if none listed) = my types if any types
+// are picked, else any.
+export const SEVS = ['Fatal', 'Serious', 'Minor', 'None'];
+export function scopeOf(r) {
+  r = r || {};
+  const ok = v => (v === 'any' || v === 'mine' ? v : 'off');
+  if (r.scope && typeof r.scope === 'object') return Object.fromEntries(SEVS.map(k => [k, ok(r.scope[k])]));
+  const s = { Fatal: 'off', Serious: 'off', Minor: 'off', None: 'off' };
+  if (r.newOn) for (const k of ((r.sev || []).length ? r.sev : SEVS)) if (k in s) s[k] = (r.fams || []).length ? 'mine' : 'any';
+  if (r.fatal !== false) s.Fatal = 'any';
+  return s;
+}

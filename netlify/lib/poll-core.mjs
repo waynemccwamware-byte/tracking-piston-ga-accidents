@@ -11,8 +11,7 @@
 
 import {
   blobs, sinceFor, APP_URL, casesByEventDate, casesModified, caseByNumber, casesForTail, slimCase, isPiston, realTail, fingerprint,
-  sendEmail, unsubUrl, manageUrl, CAP_DAY_ALL, CAP_DAY_PROFILE, caseLine, injuryText, reportPdf, fmtDate, tailKey, family,
-} from './common.mjs';
+  sendEmail, unsubUrl, manageUrl, CAP_DAY_ALL, CAP_DAY_PROFILE, caseLine, injuryText, reportPdf, fmtDate, tailKey, family, scopeOf } from './common.mjs';
 import { fetchFaaNotices, FAA_NOT_PISTON, FAA_PAGE, prelimId, probeFaa } from './faa-prelim.mjs';
 import { buildPing } from './ping-email.mjs';
 
@@ -43,12 +42,12 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 export const OTHER_TYPES = 'Other types (homebuilts, Maule, Pitts…)';   // same text as the page's OTHER
 export function matchesRules(c, r) {
-  if (!r || !r.newOn) return false;
+  if (!r) return false;
   const sev = c.fatal ? 'Fatal' : c.serious ? 'Serious' : c.minor ? 'Minor' : 'None';
-  if (Array.isArray(r.sev) && r.sev.length && !r.sev.includes(sev)) return false;
+  const sc = scopeOf(r)[sev];   // v0.62: off / any / mine per severity
+  if (sc === 'any') return true;
   // v0.18: the page's "Other types" choice (any case outside GA Accident Stats' piston types) matches cases with no family
-  if (Array.isArray(r.fams) && r.fams.length && !r.fams.includes(c.fam || OTHER_TYPES)) return false;
-  return true;
+  return sc === 'mine' && Array.isArray(r.fams) && r.fams.includes(c.fam || OTHER_TYPES);
 }
 
 const describeChange = (o, c) => {
@@ -246,7 +245,7 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
     const items = [];
     if (!seeding) {
       for (const pr of freshPrelims) {
-        if (p.rules?.fatal !== false || matchesRules({ fatal: 1, fam: pr.fam, st: pr.st }, p.rules)) {
+        if (matchesRules({ fatal: 1, fam: pr.fam, st: pr.st }, p.rules)) {
           items.push({ kind: 'prelim', pr });
           dirty = true;
         }
@@ -254,7 +253,7 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
       for (const c of fresh) {
         if (pingedViaPrelim.has(c.ntsb)) continue;
         const isFatal = c.fatal > 0;
-        if ((isFatal && p.rules?.fatal !== false) || matchesRules(c, p.rules)) {
+        if (matchesRules(c, p.rules)) {
           items.push({ kind: 'new', c });
           dirty = true;
         }
