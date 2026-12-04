@@ -427,7 +427,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.49</span>
+    <span class="ver mono">v0.50</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -463,25 +463,28 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
       <h2><span class="num">1</span> Pings <span class="sub">an email when it matters</span></h2>
       <div class="sample" id="samplePing" hidden></div>
       <div id="noProfile">
-        <p class="note">Pings go to your email: every fatal piston accident as NTSB or the FAA posts it, other accidents you choose, and any change on your watch list. Your ping settings and watch list are kept on the GeezerGeek server under a code, so you can use them on your phone and computer.</p>
+        <p class="note">Get an email for every fatal piston accident in the US as NTSB or the FAA posts it. Afterwards you can add other accidents and a watch list.</p>
         <div class="ctls">
-          <button class="btn primary" id="mkProfile" type="button">Set up my pings</button>
-          <span class="note" style="margin:0">or use an existing code:</span>
+          <input type="email" id="suEmail" placeholder="you@example.com" autocomplete="email" style="width:240px" aria-label="Your email address">
+          <button class="btn primary" id="suGo" type="button">Ping me</button>
+        </div>
+        <p class="note" id="suMsg" style="margin:4px 0 0"></p>
+        <p class="note" style="margin:8px 0 0">Already set up? <a href="#" id="forgotLink">Get my pings by email</a> · <a href="#" id="codeLink">enter a code</a></p>
+        <div class="ctls" id="codeRow" hidden style="margin-top:4px">
           <input type="text" class="mono" id="codeIn" placeholder="XXXX-XXXX-XXXX" style="width:170px" aria-label="Profile code">
           <button class="btn sm" id="useCode" type="button">Use</button>
         </div>
-        <p class="note" style="margin:6px 0 0"><a href="#" id="forgotLink">Forgot your code?</a></p>
         <div id="forgotBox" hidden>
-          <p class="note" style="margin:4px 0">Enter the email address your pings go to, and we'll email you its code with a one-tap link to restore it.</p>
+          <p class="note" style="margin:4px 0">Enter the email address your pings go to, and we'll email you a one-tap link that opens them on this device.</p>
           <div class="ctls">
             <input type="email" id="forgotEmail" placeholder="you@example.com" autocomplete="email" style="width:240px" aria-label="Email address">
-            <button class="btn sm" id="forgotSend" type="button">Email me my code</button>
+            <button class="btn sm" id="forgotSend" type="button">Email me the link</button>
           </div>
           <p class="note" id="forgotMsg" style="margin:4px 0 0"></p>
         </div>
       </div>
       <div id="hasProfile" hidden>
-        <p class="note">Profile code <span class="code" id="codeOut"></span> · <a href="#" id="forget">use a different code</a> · <a href="#" id="forgot2">forgot my code</a></p>
+        <p class="note">Profile code <span class="code" id="codeOut"></span> · <a href="#" id="forget">use a different code</a> · <a href="#" id="forgot2">get my pings by email</a></p>
         <div class="grid2">
           <div class="box">
             <h3>Ping me</h3>
@@ -1149,12 +1152,26 @@ async function saveProfile(part, quiet) {
     else if (!quiet) flash('Saved.');
   } catch (e) { flash('Couldn\'t save: ' + e.message, true); }
 }
-$('mkProfile').onclick = async () => {
-  $('mkProfile').disabled = true;
-  try { const r = await fetch(API + '?op=profile-new', { method: 'POST' }); P = await r.json(); if (!r.ok) throw new Error(P.error); LS.set('tpga-code', P.code); showProfile(); await mergeWithProfile(); flash('Ping profile made. Add your email above, Save, then send a test.'); }
-  catch (e) { P = null; alert('Couldn\'t make a profile: ' + e.message); }
-  $('mkProfile').disabled = false;
+// v0.50 (Wayne, 03-Dec-2026): one step — email + Ping me makes the profile and sends the confirm link.
+// The email is the way back in (Get my pings by email); the code is rarely needed.
+$('suGo').onclick = async () => {
+  const em = $('suEmail').value.trim(), m = $('suMsg');
+  if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(em)) { m.style.color = 'var(--amber)'; m.textContent = 'That doesn\'t look like an email address.'; return; }
+  $('suGo').disabled = true;
+  try {
+    const r = await fetch(API + '?op=signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: em }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+    if (d.existing) { m.style.color = 'var(--teal)'; m.textContent = `${em} already has pings. We emailed you a link that opens them on this device.`; }
+    else {
+      P = d; LS.set('tpga-code', P.code); showProfile(); await mergeWithProfile();
+      flash(d.confirm && d.confirm.ok ? `Almost done: click the confirm link we just emailed to ${em}. Pings start once you do.` : 'Saved, but the confirm email was not sent: ' + ((d.confirm && d.confirm.why) || 'unknown error'), !(d.confirm && d.confirm.ok));
+    }
+  } catch (e) { m.style.color = 'var(--amber)'; m.textContent = 'Not set up: ' + e.message; }
+  $('suGo').disabled = false;
 };
+$('suEmail').onkeydown = e => { if (e.key === 'Enter') $('suGo').click(); };
+$('codeLink').onclick = e => { e.preventDefault(); const r = $('codeRow'); r.hidden = !r.hidden; if (!r.hidden) $('codeIn').focus(); };
 $('useCode').onclick = async () => {
   try { await loadProfile($('codeIn').value.trim().toUpperCase()); } catch (e) { alert('No profile found: ' + e.message); }
 };
@@ -1169,7 +1186,7 @@ $('forgotSend').onclick = async () => {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
     m.style.color = 'var(--teal)';
-    m.textContent = `If ${em} is a confirmed address on a ping profile, its code is on the way. Check your inbox (and spam) in a minute or two.`;
+    m.textContent = `If ${em} has confirmed pings, the link is on the way. Check your inbox (and spam) in a minute or two.`;
   } catch (e) { m.style.color = 'var(--amber)'; m.textContent = 'Not sent: ' + e.message; }
   $('forgotSend').disabled = false;
 };

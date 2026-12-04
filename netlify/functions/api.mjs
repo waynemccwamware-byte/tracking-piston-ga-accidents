@@ -14,6 +14,8 @@
 //   POST ?op=refresh                  run the check now (at most once every 10 minutes)
 //   POST ?op=prelim-add&code=…        add a manual prelim entry (owner's profile only, v0.16)
 //   POST ?op=prelim-del&code=…        remove a prelim entry (owner's profile only)
+//   POST ?op=signup   {email}         one-step setup (v0.50): new profile with the address + confirm link; if the
+//                                     address already has a confirmed profile, emails its code link instead
 //   POST ?op=recover  {email}         "Forgot my code?": emails the code(s) of every profile with that confirmed
 //                                     address (v0.48). Same answer whether or not one exists.
 //
@@ -102,13 +104,16 @@ export default async (req, context) => {
       const codes = (await B.get('users')) || [];
       const profiles = await Promise.all(codes.map(c => B.get('user/' + c).catch(() => null)));
       const addrs = new Set();
+      // v0.50 (Wayne, 03-Dec-2026): setup funnel, numbers only — profiles made, with an address entered, confirmed
+      const funnel = { profiles: 0, withEmail: 0, confirmed: 0 };
+      for (const p of profiles) { if (!p) continue; funnel.profiles++; if (p.email) { funnel.withEmail++; if (p.emailVerified !== false) funnel.confirmed++; } }
       for (const p of profiles) {
         if (!p || !p.email || !p.emailOn || p.emailVerified === false) continue;
         const r = p.rules || {};
         if (!(r.fatal || r.newOn || (p.watches || []).length)) continue;
         addrs.add(String(p.email).trim().toLowerCase());
       }
-      return json(200, { subscribers: addrs.size, asOf: new Date().toISOString() },
+      return json(200, { subscribers: addrs.size, funnel, asOf: new Date().toISOString() },
         { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });   // v0.41: always current (Open Counts reads it on every visit)
     }
 
@@ -149,20 +154,21 @@ export default async (req, context) => {
     // matches (the confirm link proved the address is theirs), each with a one-tap link that restores it.
     // The answer is the same whether or not a profile exists, so this can't be used to test addresses.
     // Limits: one request per address every 2 minutes; 20 recovery emails a day in all (Resend free plan: 100 a day).
-    if (op === 'recover' && req.method === 'POST') {
+    if ((op === 'recover' || op === 'signup') && req.method === 'POST') {
       const body = await req.json().catch(() => ({}));
-      const e = String(body.email || '').trim().toLowerCase();
+      const raw = String(body.email || '').trim(), e = raw.toLowerCase();
       if (!/^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/.test(e)) return json(400, { error: 'That isn\'t an email address' });
       const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(e)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
       const day = new Date().toISOString().slice(0, 10);
       const rl = (await B.get('recover')) || {};
       if (rl.day !== day) { rl.day = day; rl.n = 0; rl.last = {}; }
       if (rl.last[h] && Date.now() - rl.last[h] < 120e3) return json(429, { error: 'Asked less than 2 minutes ago. Check your inbox (and spam).' });
-      if (rl.n >= 20) return json(429, { error: 'Too many code requests today. Try again tomorrow.' });
+      if (rl.n >= 40) return json(429, { error: 'Too many requests today. Try again tomorrow.' });
       rl.last[h] = Date.now();
       const codes = (await B.get('users')) || [];
       const mine = (await Promise.all(codes.map(c => B.get('user/' + c).catch(() => null))))
         .filter(q => q && q.email && q.emailVerified !== false && String(q.email).trim().toLowerCase() === e);
+      let out = { ok: true };
       if (mine.length) {
         rl.n++;
         const list = mine.map(q => `${q.code}${(q.watches || []).length ? ` (${q.watches.length} watch${q.watches.length > 1 ? 'es' : ''})` : ''}\nOpen it on this device: ${APP_URL}?code=${q.code}`).join('\n\n');
@@ -170,9 +176,21 @@ export default async (req, context) => {
           title: `Your ping code${mine.length > 1 ? 's' : ''} for Tracking Piston GA Accidents`,
           body: `Someone (hopefully you) asked for the ping code${mine.length > 1 ? 's' : ''} for this address.\n\n${list}\n\nTap the link on each phone or computer you use, or type the code into "use an existing code" in Pings (section 1). Keep the code private: anyone with it can change your pings.\n\nIf you didn't ask, ignore this email; nothing has changed.`,
         });
+        if (op === 'signup') out = { ok: true, existing: true };
+      } else if (op === 'signup') {
+        // new profile with the address; pings start when the confirm link is clicked
+        rl.n++;
+        const p = { code: newCode(), email: raw, emailOn: true, emailVerified: false,
+          rules: cleanRules({ fatal: true, newOn: false, sev: ['Fatal', 'Serious'] }), watches: [], log: [], created: new Date().toISOString(), via: 'signup' };
+        const confirm = await sendConfirmEmail(p);
+        await B.set('user/' + p.code, p);
+        const users = (await B.get('users')) || [];
+        users.push(p.code);
+        await B.set('users', users);
+        out = { ...pub(p), confirm };
       }
       await B.set('recover', rl);
-      return json(200, { ok: true });
+      return json(200, out);
     }
 
     // links from emails (GET, answered with a small page)
@@ -181,7 +199,7 @@ export default async (req, context) => {
       const q = CODE_RE.test(c) ? await B.get('user/' + c) : null;
       if (!q || !q.etoken || t !== q.etoken) return page('Link not valid', 'This link has expired or was replaced by a newer one. Open the app and use the Pings section.');
       if (op === 'confirm') { q.emailVerified = true; q.emailOn = true; await B.set('user/' + c, q);
-        return page('Email confirmed', `Pings for this alert profile will go to ${q.email.replace(/</g, '')}.`); }
+        return page('Email confirmed', `Pings for this alert profile will go to ${q.email.replace(/</g, '')}. Tap below to open your pings on this device.`, `${APP_URL}?code=${c}`); }
       q.emailOn = false; await B.set('user/' + c, q);
       return page('Emails stopped', 'This alert profile will not send any more emails. You can turn them back on in the Pings section of the app.');
     }

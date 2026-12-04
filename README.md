@@ -116,3 +116,14 @@ width. No "better/worse than trend" text for now (Wayne, 26-Nov-2026). `site/dat
   profile exists. Limits: one request per address every 2 minutes, 20 recovery emails a day in all (Blob `recover`).
 - Fix: on page load the saved code was forgotten after *any* failed profile fetch (network blip, server error), which
   could lose a user's code. Now it's forgotten only when the server says the profile doesn't exist (404/400).
+
+## One-step signup and funnel counts (v0.50, 03-Dec-2026)
+
+- Pings section with no profile: an email box and **Ping me** (`POST ?op=signup`). A new address gets a new profile
+  (fatal pings on) and the confirm link; the confirm page's "Open" link carries `?code=`, so the profile opens in
+  whatever browser the email app uses. If the address already has a confirmed profile, no new profile is made and the
+  code-link email is sent instead (the page says so, which does reveal that the address is registered). "Get my pings
+  by email" (= recover) and "enter a code" sit under it. Shared limits with recover: one request per address every
+  2 minutes, 40 a day in all.
+- `?op=subscribers` also returns `funnel: {profiles, withEmail, confirmed}` (numbers only) to see where setup stalls.
+- `?op=profile-new` is kept on the server but no longer used by the page.

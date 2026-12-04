@@ -241,9 +241,9 @@ export const emailReady = () => !!env('RESEND_API_KEY');
 export const CAP_DAY_ALL = 90, CAP_DAY_PROFILE = 12;
 export const apiUrl = q => APP_URL + '.netlify/functions/api?' + new URLSearchParams(q).toString();
 export const unsubUrl = p => p.etoken ? apiUrl({ op: 'unsub', code: p.code, t: p.etoken }) : '';
-export const page = (title, msg) => new Response(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
+export const page = (title, msg, link = APP_URL) => new Response(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
 <style>body{margin:0;padding:40px 16px;background:#10141a;color:#e7e4dc;font:15px/1.5 -apple-system,system-ui,sans-serif}main{max-width:520px;margin:0 auto}h1{font-size:19px}a{color:#f5a623}</style></head>
-<body><main><h1>${title}</h1><p>${msg}</p><p><a href="${APP_URL}">Open Tracking Piston GA Accidents</a></p></main></body></html>`, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+<body><main><h1>${title}</h1><p>${msg}</p><p><a href="${link}">Open Tracking Piston GA Accidents</a></p></main></body></html>`, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 // v0.40: a ping passes its own full `text` and `html` (ping-email.mjs); other emails pass `body` and get the footer added
 export async function sendEmail(to, { title, body, click = '', unsub = '', text: fullText = '', html = '' }) {
   const key = env('RESEND_API_KEY');
