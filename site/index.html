@@ -255,12 +255,14 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
 .ctls[hidden]{ display:none; }
 .pm label.ck{ margin:3px 0; }
 .pm .chips{ gap:2px 12px; margin:0 0 4px; }
-.scopes{ display:grid; grid-template-columns:auto 1fr; gap:5px 10px; align-items:center; font-size:13px; margin:0 0 2px; }
-.scopes > span{ color:var(--text-dim, var(--text)); }
-.scopes .seg{ justify-self:start; }
-.scopes .seg button{ min-width:0; }
-.scopes > div:last-child{ justify-self:start; }
-.scopes .pick-btn{ margin:0; }
+.scopes{ border-collapse:collapse; font-size:13px; margin:0 0 4px; }
+.scopes th, .scopes td{ padding:3px 0; }
+.scopes thead th{ font-weight:500; font-size:11.5px; color:var(--text-muted); padding:0 8px 2px; text-align:center; }
+.scopes tbody th{ font-weight:400; text-align:left; padding-right:14px; white-space:nowrap; }
+.scopes td{ text-align:center; padding:3px 8px; }
+.scopes input{ accent-color:var(--amber); width:16px; height:16px; margin:0; cursor:pointer; vertical-align:middle; display:block; margin:0 auto; }
+.mytypes{ display:flex; align-items:center; gap:10px; font-size:13px; margin:2px 0 2px; }
+.mytypes .pick-btn{ margin:0; }
 .pm .chips label.ck{ margin:0; }
   /* v0.44 (01-Dec-2026): pace dots show their details on tap, click or hover */
   /* GGP point tips v1 (01-Dec-2026, App Conventions): tap or click a chart point for its details; hover shows it with a mouse */
@@ -528,13 +530,17 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
           <!-- v0.62 (Wayne, 04-Dec-2026): one switch per severity — Off / All types / My types — and one "My types" list.
                Wayne's example: Fatal = All types, Serious = My types (Cirrus SR, Diamond). -->
           <p class="note" style="margin:6px 0 4px">Ping me about new accidents (piston fixed-wing, US):</p>
-          <div class="scopes" id="rScope">
-            <span>Fatal</span><div class="seg sm" data-sev="Fatal"><button type="button" data-v="off">Off</button><button type="button" data-v="any">All types</button><button type="button" data-v="mine">My types</button></div>
-            <span>Serious</span><div class="seg sm" data-sev="Serious"><button type="button" data-v="off">Off</button><button type="button" data-v="any">All types</button><button type="button" data-v="mine">My types</button></div>
-            <span>Minor</span><div class="seg sm" data-sev="Minor"><button type="button" data-v="off">Off</button><button type="button" data-v="any">All types</button><button type="button" data-v="mine">My types</button></div>
-            <span>No injuries</span><div class="seg sm" data-sev="None"><button type="button" data-v="off">Off</button><button type="button" data-v="any">All types</button><button type="button" data-v="mine">My types</button></div>
-            <span>My types</span><div><button type="button" class="pick-btn" id="rFamBtn" aria-expanded="false"><span class="pv" id="rFamSum">None picked</span><span class="caret">▾</span></button></div>
-          </div>
+          <!-- v0.62: radio grid (Wayne, 04-Dec-2026): choice names once, as column headings -->
+          <table class="scopes" id="rScope">
+            <thead><tr><th></th><th>Off</th><th>All types</th><th>My types</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Fatal</th><td><input type="radio" name="scFatal" value="off" aria-label="Fatal: Off"></td><td><input type="radio" name="scFatal" value="any" aria-label="Fatal: All types"></td><td><input type="radio" name="scFatal" value="mine" aria-label="Fatal: My types"></td></tr>
+              <tr><th scope="row">Serious</th><td><input type="radio" name="scSerious" value="off" aria-label="Serious: Off"></td><td><input type="radio" name="scSerious" value="any" aria-label="Serious: All types"></td><td><input type="radio" name="scSerious" value="mine" aria-label="Serious: My types"></td></tr>
+              <tr><th scope="row">Minor</th><td><input type="radio" name="scMinor" value="off" aria-label="Minor: Off"></td><td><input type="radio" name="scMinor" value="any" aria-label="Minor: All types"></td><td><input type="radio" name="scMinor" value="mine" aria-label="Minor: My types"></td></tr>
+              <tr><th scope="row">No injuries</th><td><input type="radio" name="scNone" value="off" aria-label="No injuries: Off"></td><td><input type="radio" name="scNone" value="any" aria-label="No injuries: All types"></td><td><input type="radio" name="scNone" value="mine" aria-label="No injuries: My types"></td></tr>
+            </tbody>
+          </table>
+          <div class="mytypes"><span>My types</span><button type="button" class="pick-btn" id="rFamBtn" aria-expanded="false"><span class="pv" id="rFamSum">None picked</span><span class="caret">▾</span></button></div>
           <div id="rFamPanel" hidden></div>
           <label class="ck" style="margin-top:4px"><input type="checkbox" checked disabled> <span>Plus any change on my watch list</span></label>
         </div>
@@ -1075,7 +1081,7 @@ function showProfile() {
   $('emailNote').textContent = (P.emailReady ? 'Each ping has a stop link and a Manage my pings link. ' : 'Email sending is still being set up; pings start once it is ready. ')
     + 'Your address is used only for your pings and sign-in codes, never shared or sold.';
   const sc = scopeOf(P.rules);
-  $('rScope').querySelectorAll('[data-sev]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === sc[g.dataset.sev]))));
+  SEVS.forEach(k => $('rScope').querySelectorAll(`input[name="sc${k}"]`).forEach(i => { i.checked = i.value === sc[k]; }));
   $('pEmail').checked = !!P.emailOn;
   drawChips();
   $('log').innerHTML = (P.log || []).map(l => `<li>${dmyT(l.at)} · ${esc(l.text)}</li>`).join('') || '<li>None yet.</li>';
@@ -1200,7 +1206,7 @@ async function signedIn(d, note) {
 }
 async function saveProfile(part, quiet) {
   const body = part || {
-    rules: { scope: Object.fromEntries([...$('rScope').querySelectorAll('[data-sev]')].map(g => [g.dataset.sev, (g.querySelector('[aria-pressed="true"]') || {}).dataset?.v || 'off'])), fams: P.rules.fams || [] },
+    rules: { scope: Object.fromEntries(SEVS.map(k => [k, ($('rScope').querySelector(`input[name="sc${k}"]:checked`) || {}).value || 'off'])), fams: P.rules.fams || [] },
     emailOn: $('pEmail').checked,
   };
   try { P = await authed('profile', body); showProfile(); if (!quiet) flash('Saved.'); }
@@ -1208,11 +1214,7 @@ async function saveProfile(part, quiet) {
 }
 // changes save as they're made (v0.51; no Save button)
 ['pEmail'].forEach(id => $(id).addEventListener('change', () => saveProfile()));
-$('rScope').addEventListener('click', e => {   // v0.62: a severity's switch
-  const b = e.target.closest('[data-sev] button'); if (!b) return;
-  b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-  saveProfile();
-});
+$('rScope').addEventListener('change', () => saveProfile());   // v0.62: a severity's radio
 
 const siMsg = (t, bad) => { const m = $('siMsg'); m.style.color = bad ? 'var(--amber)' : 'var(--teal)'; m.textContent = t || ''; };
 function siReset() { stopWaiting(); LS.set('tpga-pending', null); $('siStep1').hidden = false; $('siStep2').hidden = true; $('siCodeRow').hidden = true; $('siOtp').value = ''; siMsg(''); }
