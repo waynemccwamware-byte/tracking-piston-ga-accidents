@@ -466,7 +466,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.63</span>
+    <span class="ver mono">v0.64</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -681,7 +681,7 @@ const SEVS = ['Fatal', 'Serious', 'Minor', 'None'];
 const rowsOf = r => { r = r || {};
   if (r.rows && typeof r.rows === 'object') return Object.fromEntries(SEVS.map(k => { const x = r.rows[k] || {}; return [k, { on: !!x.on, fams: Array.isArray(x.fams) ? x.fams : [] }]; }));
   const o = Object.fromEntries(SEVS.map(k => [k, { on: false, fams: [] }]));
-  if (r.newOn) for (const k of ((r.sev || []).length ? r.sev : SEVS)) if (o[k]) o[k] = { on: true, fams: [...(r.fams || [])] };
+  for (const k of ((r.sev || []).length ? r.sev : (r.newOn ? SEVS : []))) if (o[k]) o[k] = { on: true, fams: [...(r.fams || [])] }; // v0.64: ticked counts as on
   if (r.fatal !== false) o.Fatal = { on: true, fams: [] };
   return o; };
 const NUDGE = `<div class="wnudge">Watching on this device. <a href="#secPings">Enter your email in Pings</a> to get an email when it changes.</div>`;

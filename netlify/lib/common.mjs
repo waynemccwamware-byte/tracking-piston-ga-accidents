@@ -294,14 +294,16 @@ export const json = (status, body, extra = {}) => new Response(JSON.stringify(bo
 // v0.62 (Wayne, 04-Dec-2026): ping rules are one row per severity: on/off, and that row's own types (none = all
 // types). Wayne's example: Fatal on, all types; Serious on, Cirrus (all) + Diamond (all); Minor and No injuries off.
 // Older settings ({fatal, newOn, sev, fams}) are read as: fatal flag → Fatal on, all types; newOn → each listed
-// severity (all four if none listed) on, with the old shared type list.
+// severity (all four if none listed) on, with the old shared type list; ticked severities count even if newOn was off.
 export const SEVS = ['Fatal', 'Serious', 'Minor', 'None'];
 export function rowsOf(r) {
   r = r || {};
   const fl = a => (Array.isArray(a) ? a.slice(0, 60).map(x => String(x).slice(0, 60)) : []);
   if (r.rows && typeof r.rows === 'object') return Object.fromEntries(SEVS.map(k => { const x = r.rows[k] || {}; return [k, { on: !!x.on, fams: fl(x.fams) }]; }));
   const o = Object.fromEntries(SEVS.map(k => [k, { on: false, fams: [] }]));
-  if (r.newOn) for (const k of ((r.sev || []).length ? r.sev : SEVS)) if (o[k]) o[k] = { on: true, fams: fl(r.fams) };
+  // v0.64 (Wayne, 04-Dec-2026): "more rather than less" — severities ticked under an unticked master box count as on
+  const sv = (r.sev || []).length ? r.sev : (r.newOn ? SEVS : []);
+  for (const k of sv) if (o[k]) o[k] = { on: true, fams: fl(r.fams) };
   if (r.fatal !== false) o.Fatal = { on: true, fams: [] };
   return o;
 }

@@ -224,3 +224,6 @@ types; Serious on, Cirrus (all) + Diamond (all); Minor and No injuries off. `row
 reads older shapes: `fatal` → Fatal on, all types; `newOn` → each listed severity (all four if none) on with the old
 shared type list. `matchesRules` uses only the rows; prelims match as Fatal. The picker summary shows whole makes as
 "Diamond (all)". Test pings list "New accidents: Fatal: all types; Serious: SR20, SR22, …".
+
+v0.64 (Wayne, 04-Dec-2026, "more rather than less"): severities ticked under the old master box count as on even if
+the master box (`newOn`) was off; `newOn` with none ticked still means all four.
