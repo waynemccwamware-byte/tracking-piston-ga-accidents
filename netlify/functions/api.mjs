@@ -392,9 +392,22 @@ export default async (req, context) => {
       // v0.40: the test ping is a real-looking ping for the newest fatal accident in the list
       const st = await B.get('cases');
       const c = Object.values((st && st.cases) || {}).filter(x => x.fatal > 0 && (!x.type || /accident/i.test(x.type))).sort((a, b) => b.date.localeCompare(a.date))[0];
-      const r = await sendEmail(p.email, c ? buildPing([{ kind: 'new', c }], { unsub: unsubUrl(p), manage: manageUrl(p), test: true }) : {
+      // v0.57 (Wayne, 04-Dec-2026): the test lists the ping settings as they stand (same reading as the page's boxes)
+      const r0 = p.rules || {};
+      const sev = new Set(r0.newOn ? ((r0.sev || []).length ? r0.sev : ['Fatal', 'Serious', 'Minor', 'None']) : []);
+      if (r0.fatal !== false) sev.add('Fatal');
+      const sevTxt = ['Fatal', 'Serious', 'Minor', 'None'].filter(x => sev.has(x)).map(x => x === 'None' ? 'No injuries' : x).join(', ');
+      const ws = (p.watches || []).map(w => w.label ? `${w.id} (${w.label})` : w.id);
+      const settings = [
+        ['Sent to', p.email],
+        ['Pings', p.emailOn ? 'on' : 'paused (only test pings are sent)'],
+        ['New accidents', sevTxt || 'none'],
+        ['Aircraft types', (r0.fams || []).length ? r0.fams.join(', ') : 'any'],
+        ['Watch list', ws.length ? ws.slice(0, 12).join(', ') + (ws.length > 12 ? ` and ${ws.length - 12} more` : '') : 'empty'],
+      ];
+      const r = await sendEmail(p.email, c ? buildPing([{ kind: 'new', c }], { unsub: unsubUrl(p), manage: manageUrl(p), test: true, settings }) : {
         title: 'Test ping from Tracking Piston GA Accidents',
-        body: 'If you can read this, pings for this alert profile reach you by email.',
+        body: 'If you can read this, pings reach you by email.\n\nYour ping settings now:\n' + settings.map(([k, v]) => `- ${k}: ${v}`).join('\n'),
         click: manageUrl(p), unsub: unsubUrl(p), manage: manageUrl(p),
       });
       return json(r.ok ? 200 : 502, r);

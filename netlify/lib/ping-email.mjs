@@ -61,7 +61,7 @@ function rows(it) {
   return { top: `${fmtDate(c.date)} · ${c.city}${c.st ? ', ' + c.st : ''}`, lines, links };
 }
 
-export function buildPing(items, { unsub = '', manage = '', test = false } = {}) {
+export function buildPing(items, { unsub = '', manage = '', test = false, settings = [] } = {}) {
   FRAG = manage.includes('#m=') ? manage.slice(manage.indexOf('#m=')) : '';
   const hs = items.map(head);
   const nF = hs.filter(h => h.fatal && !/^Watch/.test(h.tag)).length, nW = items.filter(i => i.kind === 'watch').length, nN = items.length - nF - nW;
@@ -73,6 +73,8 @@ export function buildPing(items, { unsub = '', manage = '', test = false } = {})
   // plain text
   const tx = [];
   if (test) tx.push('This is a test ping: it shows how a real one looks, using the newest fatal accident in the list.\n');
+  // v0.57 (Wayne, 04-Dec-2026): a test ping lists the account's ping settings as they stand
+  if (test && settings.length) tx.push('Your ping settings now:', ...settings.map(([k, v]) => `- ${k}: ${v}`), '');
   if (items.length > 1) tx.push(`${items.length} items from this check:\n`);
   items.forEach((it, i) => {
     const h = hs[i], r = rows(it);
@@ -101,6 +103,7 @@ export function buildPing(items, { unsub = '', manage = '', test = false } = {})
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px">
 <tr><td style="padding:0 2px 10px;font:600 13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#9a6a12">Tracking Piston GA Accidents · ping${items.length > 1 ? ` · ${items.length} items` : ''}</td></tr>
 ${test ? `<tr><td style="padding:0 2px 10px;font:13px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#5b6675">This is a test ping: it shows how a real one looks, using the newest fatal accident in the list.</td></tr>` : ''}
+${test && settings.length ? `<tr><td style="padding:0 2px 12px"><table role="presentation" cellpadding="0" cellspacing="0" style="font:13px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;border:1px solid #d9dee5;border-radius:6px;width:100%"><tr><td colspan="2" style="padding:6px 10px 2px;font-weight:600;color:#0b7a72">Your ping settings now</td></tr>${settings.map(([k, v]) => `<tr><td style="padding:2px 14px 2px 10px;color:#5b6675;white-space:nowrap;vertical-align:top;width:1%">${esc(k)}</td><td style="padding:2px 10px 2px 0">${esc(v)}</td></tr>`).join('')}<tr><td colspan="2" style="height:6px"></td></tr></table></td></tr>` : ''}
 <tr><td>${items.map(card).join('')}</td></tr>
 <tr><td style="padding:6px 2px 0;font:12px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#7a8594">Tracking Piston GA Accidents (GeezerGeek Pilot). <a href="${esc(manage || APP_URL + '#secPings')}" style="color:#0b7a72">Manage my pings</a>${unsub ? ` · <a href="${esc(unsub)}" style="color:#0b7a72">Stop all emails</a>` : ''}</td></tr>
 </table></td></tr></table></body></html>`;

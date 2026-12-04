@@ -177,3 +177,8 @@ box. The code stays as the fallback for when the asking page is gone by the time
 then "Plus any change on my watch list". The "Every fatal accident" line and the "Other new accidents that match"
 master box are gone. The page shows Fatal ticked when the stored rule has `fatal` on (older accounts) and saves
 `{fatal:false, newOn: sev.length > 0, sev}`, which pings the same accidents (prelims included) through `matchesRules`.
+
+## Test ping lists the settings (v0.57, 04-Dec-2026)
+
+`op=test` adds a "Your ping settings now" block above the sample: sent to, pings on/paused, new-accident severities
+(read the same way as the page's boxes), aircraft types, watch list (first 12).
