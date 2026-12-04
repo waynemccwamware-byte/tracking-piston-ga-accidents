@@ -124,6 +124,10 @@ export const caseByNumber = n => ntsbGet('GetAviationCase/', { ntsbNumber: n });
 
 const num = v => (typeof v === 'number' && isFinite(v) ? v : 0);
 const str = v => (v == null ? '' : String(v).trim());
+// v0.59 (04-Dec-2026): NTSB sometimes gives "DEREGISTERED" (or similar) instead of an N-number (ERA27LA055,
+// Quad City Challenger, 20-Nov-2026), which tailKey turned into "NDEREGISTERED". Only real N-numbers count
+// (incl. NC/NX/NL/NR antiques like NC22122); anything else is no registration.
+export const realTail = s => { const t = tailKey(s); return /^N[CXLR]?[1-9][0-9A-Z]{0,4}$/.test(t) ? t : ''; };
 export const tailKey = s => { let t = String(s || '').toUpperCase().replace(/[\s-]/g, ''); if (t && !t.startsWith('N')) t = 'N' + t; return t; };
 
 // Same field names as GA Accident Stats ntsb-tail.mjs (read from live answers 22-Nov-2026), plus the
@@ -155,7 +159,7 @@ export function slimCase(c, tail) {
     pc: str(narr.probableCause).slice(0, 1200),
     def: d ? str(d.eventTier2Name) : '',
     phase: d ? str(d.cicttPhaseSOEGroup) : '',
-    reg: tailKey(ac.aircraftRegistrationNumber),
+    reg: realTail(ac.aircraftRegistrationNumber),
     make, model, yb: str(ac.yearOfManufacture),
     damage: str(dmg.damageLevel),
     cat: str(ac.aircraftCategory),
@@ -214,6 +218,10 @@ export function family(make, model) {
 //   category given and not Airplane -> out;  engine type given -> reciprocating only;
 //   otherwise a known piston family is in, a known turbine/jet/rotorcraft make or model is out, and
 //   anything else (homebuilts, Maules, Citabrias…) is in, marked "engine not yet stated".
+// v0.59 (04-Dec-2026): balloon makers. NTSB's first notice can lack the category, and two hot-air balloons got in
+// (Aerostar International RX-7, Rio Rancho NM; Balony Kubicek BB85Z, Petaluma CA, both 28-Nov-2026). "AEROSTAR
+// INTERNATIONAL" is the balloon maker (Raven); Piper/Ted Smith Aerostar airplanes are listed under other make names.
+const BALLOON_MAKE = /BALLOON|BALONY|KUBICEK|^AEROSTAR INTERNATIONAL|^CAMERON|^LINDSTRAND|^ULTRAMAGIC|^HEAD BALLOON|^FIREFLY|^THUNDER (&|AND) COLT|^AVIAN BALLOON|^RAVEN INDUSTRIES|^ADAMS BALLOON|^GALAXY BALLOON|^APEX BALLOON|AIRSHIP|BLIMP/;
 const NOT_PISTON_MAKE = /^(BOEING|AIRBUS|EMBRAER|BOMBARDIER|CANADAIR|GULFSTREAM|LEARJET|DASSAULT|HONDA AIRCRAFT|HONDAJET|ATR|DE HAVILLAND CANADA|VIKING AIR|SAAB|FOKKER|MCDONNELL|LOCKHEED|ROBINSON|BELL|SIKORSKY|EUROCOPTER|AIRBUS HELICOPTERS|AGUSTA|LEONARDO|MD HELICOPTERS|HUGHES|ENSTROM|SCHWEIZER|HILLER|KAMAN|AIR TRACTOR|THRUSH|AYRES|QUEST|KODIAK|DAHER|SOCATA|EPIC|PILATUS|ECLIPSE|CIRRUS DESIGN CORP VISION|BEECH(CRAFT)? (KING|PREMIER)|TEXTRON (BELL|EAVIATION))/;
 const NOT_PISTON_MODEL = /^(208|CITATION|5\d\d|6\d\d|7\d\d|C-?208|PA-?31T|PA-?42|PA-?46-?(500|600|701)TP|B?200|B?300|350|C?90|E?90|F90|1900|99|SF50|TBM|PC-?(6|12|24)|AT-?(5|6|8)\d\d|DHC-?[2-8]|R(22|44|66)|EC|AS ?3|BO-?105|BK|UH|OH|MD ?(5|9)|369)/;
 // v0.28 (Wayne, 26-Nov-2026): jet warbird trainers, which NTSB first lists with no engine type (L-39C N339NA, 08-Nov-2026).
@@ -228,7 +236,7 @@ export function isPiston(c) {
   if (/^PA-?31T|^PA-?42|IV-?P-?T\b|PROPJET|JETPROP/.test(mo)) return false;
   if (/^AERO VODOCHODY/.test(mk) || JET_WARBIRD_TRAINER.test(mo)) return false;
   if (c.fam) return !TURBOPROP.has(c.fam);
-  if (NOT_PISTON_MAKE.test(mk)) return false;
+  if (NOT_PISTON_MAKE.test(mk) || BALLOON_MAKE.test(mk)) return false;
   if (/^(CESSNA|TEXTRON|BEECH|PIPER|HAWKER|RAYTHEON)/.test(mk) && NOT_PISTON_MODEL.test(mo)) return false;
   return true;
 }

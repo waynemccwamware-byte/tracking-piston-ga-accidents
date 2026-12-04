@@ -191,3 +191,11 @@ check tries both links every 6 hours with the app's own User-Agent (no disguised
 answers in blob `faa-probe` (status, content type, first 1,500 characters); read them at `GET ?op=faa-probe`.
 Next step depends on the answer: new link works → write a reader for its layout; both refused → Wayne's email to
 the FAA contact, and an admin import button.
+
+## Balloons and non-N-number registrations (v0.59, 04-Dec-2026)
+
+- Balloon makers (`BALLOON_MAKE` in common.mjs: Aerostar International, Kubicek, Cameron, Lindstrand, Ultramagic, Head,
+  Firefly, Thunder & Colt…) are out when NTSB's first notice has no category yet. Seen: RX-7 Rio Rancho NM and BB85Z
+  Petaluma CA, 28-Nov-2026. Stored cases are re-tested each run, so they drop out at the next check.
+- `realTail`: only real N-numbers (incl. NC/NX/NL/NR) count as a registration; "DEREGISTERED" etc. become none (was
+  shown as "NDEREGISTERED", ERA27LA055). Stored cases are cleaned each run.

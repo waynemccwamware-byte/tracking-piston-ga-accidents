@@ -10,7 +10,7 @@
 //   user/<code> {code, email, emailOn, rules, watches, log}  one alert profile (see api.mjs)
 
 import {
-  blobs, sinceFor, APP_URL, casesByEventDate, casesModified, caseByNumber, casesForTail, slimCase, isPiston, fingerprint,
+  blobs, sinceFor, APP_URL, casesByEventDate, casesModified, caseByNumber, casesForTail, slimCase, isPiston, realTail, fingerprint,
   sendEmail, unsubUrl, manageUrl, CAP_DAY_ALL, CAP_DAY_PROFILE, caseLine, injuryText, reportPdf, fmtDate, tailKey, family,
 } from './common.mjs';
 import { fetchFaaNotices, FAA_NOT_PISTON, FAA_PAGE, prelimId, probeFaa } from './faa-prelim.mjs';
@@ -164,6 +164,8 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
   // re-apply the piston test to stored cases, so a tightened rule also clears earlier entries
   // and drop cases from before the start gate (each 01-Jan the oldest year goes; watches check NTSB directly, so they keep working)
   Object.keys(now).forEach(k => { if (!isPiston(now[k]) || now[k].date < SINCE) delete now[k]; });
+  // v0.59: clear stored registrations that aren't N-numbers ("NDEREGISTERED")
+  Object.values(now).forEach(c => { if (c.reg && !realTail(c.reg)) c.reg = ''; });
   const seeding = backfilling;
 
   // prelim entries that NTSB now lists drop out; an NTSB case whose prelim already sent its fatal ping
