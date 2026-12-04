@@ -291,17 +291,17 @@ export const json = (status, body, extra = {}) => new Response(JSON.stringify(bo
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra },
 });
 
-// v0.62 (Wayne, 04-Dec-2026): ping rules are one scope per severity — off, any type, or "my types" (rules.fams).
-// Wayne's example: fatal = any type, serious = my types (Cirrus SR, Diamond). Older settings ({fatal, newOn, sev, fams})
-// are read as: fatal flag → Fatal any; newOn → each listed severity (all four if none listed) = my types if any types
-// are picked, else any.
+// v0.62 (Wayne, 04-Dec-2026): ping rules are one row per severity: on/off, and that row's own types (none = all
+// types). Wayne's example: Fatal on, all types; Serious on, Cirrus (all) + Diamond (all); Minor and No injuries off.
+// Older settings ({fatal, newOn, sev, fams}) are read as: fatal flag → Fatal on, all types; newOn → each listed
+// severity (all four if none listed) on, with the old shared type list.
 export const SEVS = ['Fatal', 'Serious', 'Minor', 'None'];
-export function scopeOf(r) {
+export function rowsOf(r) {
   r = r || {};
-  const ok = v => (v === 'any' || v === 'mine' ? v : 'off');
-  if (r.scope && typeof r.scope === 'object') return Object.fromEntries(SEVS.map(k => [k, ok(r.scope[k])]));
-  const s = { Fatal: 'off', Serious: 'off', Minor: 'off', None: 'off' };
-  if (r.newOn) for (const k of ((r.sev || []).length ? r.sev : SEVS)) if (k in s) s[k] = (r.fams || []).length ? 'mine' : 'any';
-  if (r.fatal !== false) s.Fatal = 'any';
-  return s;
+  const fl = a => (Array.isArray(a) ? a.slice(0, 60).map(x => String(x).slice(0, 60)) : []);
+  if (r.rows && typeof r.rows === 'object') return Object.fromEntries(SEVS.map(k => { const x = r.rows[k] || {}; return [k, { on: !!x.on, fams: fl(x.fams) }]; }));
+  const o = Object.fromEntries(SEVS.map(k => [k, { on: false, fams: [] }]));
+  if (r.newOn) for (const k of ((r.sev || []).length ? r.sev : SEVS)) if (o[k]) o[k] = { on: true, fams: fl(r.fams) };
+  if (r.fatal !== false) o.Fatal = { on: true, fams: [] };
+  return o;
 }

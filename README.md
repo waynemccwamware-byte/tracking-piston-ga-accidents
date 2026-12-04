@@ -216,11 +216,11 @@ come out lower case, e.g. "gulf of america"). Prelim rows and pings show the fat
 hourly read now tries the new export link. Tested on Wayne's 04-Dec-2026 download: 184 notices, 47 accidents, 35 kept
 as piston airplanes; all 12 left out were right (helicopters, L-39, King Air, 737, RX-7 balloon, P210 crash in Italy).
 
-## Ping rules: one switch per severity (v0.62, 04-Dec-2026)
+## Ping rules: one row per severity (v0.62, 04-Dec-2026)
 
-Rules are `{ scope: {Fatal, Serious, Minor, None: 'off'|'any'|'mine'}, fams: [...] }`: each severity is off, any type,
-or "My types" (one shared type list). Wayne's example: Fatal = any, Serious = mine, My types = Cirrus (all) + Diamond
-(all). `scopeOf` (common.mjs, copied in the page) reads older shapes: `fatal` → Fatal any; `newOn` → each listed
-severity (all four if none) = mine when types are picked, else any. `matchesRules` uses only the scope; prelims match
-as Fatal. Page: four `.seg` switches (Off | All types | My types) and the "My types" picker, whose summary shows whole
-makes as "Diamond (all)". Test pings list "New accidents: Fatal: all types; Serious: my types" and "My types: …".
+Rules are `{ rows: { Fatal|Serious|Minor|None: { on, fams } } }`: tick a severity to turn it on; its own type picker
+(shown only when on) limits it to some types, or "All types" when none are picked. Wayne's example: Fatal on, all
+types; Serious on, Cirrus (all) + Diamond (all); Minor and No injuries off. `rowsOf` (common.mjs, copied in the page)
+reads older shapes: `fatal` → Fatal on, all types; `newOn` → each listed severity (all four if none) on with the old
+shared type list. `matchesRules` uses only the rows; prelims match as Fatal. The picker summary shows whole makes as
+"Diamond (all)". Test pings list "New accidents: Fatal: all types; Serious: SR20, SR22, …".

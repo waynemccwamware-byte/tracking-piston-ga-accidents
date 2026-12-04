@@ -11,7 +11,7 @@
 
 import {
   blobs, sinceFor, APP_URL, casesByEventDate, casesModified, caseByNumber, casesForTail, slimCase, isPiston, realTail, fingerprint,
-  sendEmail, unsubUrl, manageUrl, CAP_DAY_ALL, CAP_DAY_PROFILE, caseLine, injuryText, reportPdf, fmtDate, tailKey, family, scopeOf } from './common.mjs';
+  sendEmail, unsubUrl, manageUrl, CAP_DAY_ALL, CAP_DAY_PROFILE, caseLine, injuryText, reportPdf, fmtDate, tailKey, family, rowsOf } from './common.mjs';
 import { fetchFaaNotices, FAA_NOT_PISTON, FAA_PAGE, prelimId, probeFaa } from './faa-prelim.mjs';
 import { buildPing } from './ping-email.mjs';
 
@@ -44,10 +44,9 @@ export const OTHER_TYPES = 'Other types (homebuilts, Maule, Pitts…)';   // sam
 export function matchesRules(c, r) {
   if (!r) return false;
   const sev = c.fatal ? 'Fatal' : c.serious ? 'Serious' : c.minor ? 'Minor' : 'None';
-  const sc = scopeOf(r)[sev];   // v0.62: off / any / mine per severity
-  if (sc === 'any') return true;
+  const row = rowsOf(r)[sev];   // v0.62: each severity row is on/off with its own types (none = all types)
   // v0.18: the page's "Other types" choice (any case outside GA Accident Stats' piston types) matches cases with no family
-  return sc === 'mine' && Array.isArray(r.fams) && r.fams.includes(c.fam || OTHER_TYPES);
+  return !!row && row.on && (!row.fams.length || row.fams.includes(c.fam || OTHER_TYPES));
 }
 
 const describeChange = (o, c) => {

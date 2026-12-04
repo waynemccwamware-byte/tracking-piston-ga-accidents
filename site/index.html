@@ -255,14 +255,12 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
 .ctls[hidden]{ display:none; }
 .pm label.ck{ margin:3px 0; }
 .pm .chips{ gap:2px 12px; margin:0 0 4px; }
-.scopes{ border-collapse:collapse; font-size:13px; margin:0 0 4px; }
-.scopes th, .scopes td{ padding:3px 0; }
-.scopes thead th{ font-weight:500; font-size:11.5px; color:var(--text-muted); padding:0 8px 2px; text-align:center; }
-.scopes tbody th{ font-weight:400; text-align:left; padding-right:14px; white-space:nowrap; }
-.scopes td{ text-align:center; padding:3px 8px; }
-.scopes input{ accent-color:var(--amber); width:16px; height:16px; margin:0; cursor:pointer; vertical-align:middle; display:block; margin:0 auto; }
-.mytypes{ display:flex; align-items:center; gap:10px; font-size:13px; margin:2px 0 2px; }
-.mytypes .pick-btn{ margin:0; }
+.srows{ margin:0 0 2px; }
+.srow{ display:flex; align-items:center; gap:8px; min-height:28px; }
+.srow label.ck{ margin:0; width:104px; flex-shrink:0; align-items:center; }
+.srow label.ck input{ margin-top:0; }
+.srow .pick-btn{ margin:0; padding-top:3px; padding-bottom:3px; font-size:13px; min-height:0; }
+.srow .pick-btn[hidden]{ display:none; }
 .pm .chips label.ck{ margin:0; }
   /* v0.44 (01-Dec-2026): pace dots show their details on tap, click or hover */
   /* GGP point tips v1 (01-Dec-2026, App Conventions): tap or click a chart point for its details; hover shows it with a mouse */
@@ -529,19 +527,19 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
           <label class="ck"><input type="checkbox" id="pEmail"> <span><b>Pings on</b> (untick to pause)</span></label>
           <!-- v0.62 (Wayne, 04-Dec-2026): one switch per severity — Off / All types / My types — and one "My types" list.
                Wayne's example: Fatal = All types, Serious = My types (Cirrus SR, Diamond). -->
-          <p class="note" style="margin:6px 0 4px">Ping me about new accidents (piston fixed-wing, US):</p>
-          <!-- v0.62: radio grid (Wayne, 04-Dec-2026): choice names once, as column headings -->
-          <table class="scopes" id="rScope">
-            <thead><tr><th></th><th>Off</th><th>All types</th><th>My types</th></tr></thead>
-            <tbody>
-              <tr><th scope="row">Fatal</th><td><input type="radio" name="scFatal" value="off" aria-label="Fatal: Off"></td><td><input type="radio" name="scFatal" value="any" aria-label="Fatal: All types"></td><td><input type="radio" name="scFatal" value="mine" aria-label="Fatal: My types"></td></tr>
-              <tr><th scope="row">Serious</th><td><input type="radio" name="scSerious" value="off" aria-label="Serious: Off"></td><td><input type="radio" name="scSerious" value="any" aria-label="Serious: All types"></td><td><input type="radio" name="scSerious" value="mine" aria-label="Serious: My types"></td></tr>
-              <tr><th scope="row">Minor</th><td><input type="radio" name="scMinor" value="off" aria-label="Minor: Off"></td><td><input type="radio" name="scMinor" value="any" aria-label="Minor: All types"></td><td><input type="radio" name="scMinor" value="mine" aria-label="Minor: My types"></td></tr>
-              <tr><th scope="row">No injuries</th><td><input type="radio" name="scNone" value="off" aria-label="No injuries: Off"></td><td><input type="radio" name="scNone" value="any" aria-label="No injuries: All types"></td><td><input type="radio" name="scNone" value="mine" aria-label="No injuries: My types"></td></tr>
-            </tbody>
-          </table>
-          <div class="mytypes"><span>My types</span><button type="button" class="pick-btn" id="rFamBtn" aria-expanded="false"><span class="pv" id="rFamSum">None picked</span><span class="caret">▾</span></button></div>
-          <div id="rFamPanel" hidden></div>
+          <!-- v0.62 (Wayne, 04-Dec-2026): one row per severity: tick to turn it on, then that row's own types (All types
+               unless you pick some). Wayne's example: Fatal, all types; Serious, Cirrus (all) + Diamond (all). -->
+          <p class="note" style="margin:6px 0 2px">Ping me about new accidents (piston fixed-wing, US):</p>
+          <div class="srows" id="rRows">
+            <div class="srow"><label class="ck"><input type="checkbox" data-row="Fatal"> <span>Fatal</span></label><button type="button" class="pick-btn" id="rbFatal" aria-expanded="false" hidden><span class="pv" id="rsFatal">All types</span><span class="caret">▾</span></button></div>
+            <div id="rpFatal" hidden></div>
+            <div class="srow"><label class="ck"><input type="checkbox" data-row="Serious"> <span>Serious</span></label><button type="button" class="pick-btn" id="rbSerious" aria-expanded="false" hidden><span class="pv" id="rsSerious">All types</span><span class="caret">▾</span></button></div>
+            <div id="rpSerious" hidden></div>
+            <div class="srow"><label class="ck"><input type="checkbox" data-row="Minor"> <span>Minor</span></label><button type="button" class="pick-btn" id="rbMinor" aria-expanded="false" hidden><span class="pv" id="rsMinor">All types</span><span class="caret">▾</span></button></div>
+            <div id="rpMinor" hidden></div>
+            <div class="srow"><label class="ck"><input type="checkbox" data-row="None"> <span>No injuries</span></label><button type="button" class="pick-btn" id="rbNone" aria-expanded="false" hidden><span class="pv" id="rsNone">All types</span><span class="caret">▾</span></button></div>
+            <div id="rpNone" hidden></div>
+          </div>
           <label class="ck" style="margin-top:4px"><input type="checkbox" checked disabled> <span>Plus any change on my watch list</span></label>
         </div>
         <div class="ctls" style="margin-top:8px">
@@ -678,13 +676,14 @@ let P = null;   // the signed-in account (v0.51: the account is the email addres
 const pingsOn = () => !!(P && P.email && P.emailOn);
 // v0.56: which severities ping. The server's older "every fatal" flag counts as Fatal ticked; newOn with no
 // severities listed means all four. Saving writes fatal:false + newOn/sev, which pings the same accidents.
-// v0.62: same reading as the server's scopeOf (common.mjs): one scope per severity, older settings converted
+// v0.62: same reading as the server's rowsOf (common.mjs): one row per severity, on/off with its own types
 const SEVS = ['Fatal', 'Serious', 'Minor', 'None'];
-const scopeOf = r => { r = r || {}; const ok = v => (v === 'any' || v === 'mine' ? v : 'off');
-  if (r.scope && typeof r.scope === 'object') return Object.fromEntries(SEVS.map(k => [k, ok(r.scope[k])]));
-  const s = { Fatal: 'off', Serious: 'off', Minor: 'off', None: 'off' };
-  if (r.newOn) for (const k of ((r.sev || []).length ? r.sev : SEVS)) if (k in s) s[k] = (r.fams || []).length ? 'mine' : 'any';
-  if (r.fatal !== false) s.Fatal = 'any'; return s; };
+const rowsOf = r => { r = r || {};
+  if (r.rows && typeof r.rows === 'object') return Object.fromEntries(SEVS.map(k => { const x = r.rows[k] || {}; return [k, { on: !!x.on, fams: Array.isArray(x.fams) ? x.fams : [] }]; }));
+  const o = Object.fromEntries(SEVS.map(k => [k, { on: false, fams: [] }]));
+  if (r.newOn) for (const k of ((r.sev || []).length ? r.sev : SEVS)) if (o[k]) o[k] = { on: true, fams: [...(r.fams || [])] };
+  if (r.fatal !== false) o.Fatal = { on: true, fams: [] };
+  return o; };
 const NUDGE = `<div class="wnudge">Watching on this device. <a href="#secPings">Enter your email in Pings</a> to get an email when it changes.</div>`;
 const maskEmail = e => { const [u, d] = String(e || '').split('@'); return d ? `${u.slice(0, 1)}…@${d}` : ''; };
 // The amber strip says what you'd get, or what you're getting (Wayne, 27-Nov-2026)
@@ -693,8 +692,8 @@ function drawStrip() {
   if (!P) { txt = 'Get an email when a fatal piston accident is posted'; go = 'Set up pings →'; }
   else if (!P.emailOn) { txt = `Pings to ${maskEmail(P.email)} are paused`; go = 'Pings →'; }
   else {
-    const sc = scopeOf(P.rules), nm = { Fatal: 'fatal', Serious: 'serious', Minor: 'minor', None: 'no-injury' };
-    const sv = SEVS.filter(k => sc[k] !== 'off').map(k => nm[k] + (sc[k] === 'mine' ? ' (my types)' : ''));
+    const rw = rowsOf(P.rules), nm = { Fatal: 'fatal', Serious: 'serious', Minor: 'minor', None: 'no-injury' };
+    const sv = SEVS.filter(k => rw[k].on).map(k => nm[k] + (rw[k].fams.length ? ' (some types)' : ''));
     const n = (P.watches || []).length, what = [sv.length ? sv.join(', ') + ' accidents' : '', n ? `${n} watch${n === 1 ? '' : 'es'}` : ''].filter(Boolean);
     txt = `Pinging ${maskEmail(P.email)}: ${what.join(' + ') || 'nothing selected yet'}`; go = 'Change →';
   }
@@ -1007,7 +1006,7 @@ function makePicker({ btn, panel, sum, get, set, counts, anyLabel, note, emptyFo
   };
   const summary = () => {
     const sel = get(), q = Object.values(QUICK).find(([, fn]) => sel.length && sameSet(sel, fn()));
-    if (short && sel.length) {   // v0.62: "My types" reads as names, whole makes as "Diamond (all)"
+    if (short && sel.length) {   // v0.62: a row's types read as names, whole makes as "Diamond (all)"
       const S = new Set(sel), parts = [];
       for (const b of [...new Set(FAMB.map(x => x[0]))]) { const fs = FAMB.filter(x => x[0] === b).map(x => x[1]), on = fs.filter(f => S.has(f));
         if (fs.length > 1 && on.length === fs.length) parts.push(b + ' (all)'); else parts.push(...on); }
@@ -1034,8 +1033,10 @@ function makePicker({ btn, panel, sum, get, set, counts, anyLabel, note, emptyFo
 const listPick = makePicker({ btn: 'famBtn', panel: 'famPanel', sum: 'famSum', get: () => st.fams, set: v => { st.fams = v; },
   counts: true, anyLabel: 'All types', note: 'grey numbers: accidents in this list', emptyFoot: 'All types shown.',
   after: () => { st.shown = 5; keepFilters(); render(); } });
-const rulePick = makePicker({ btn: 'rFamBtn', panel: 'rFamPanel', sum: 'rFamSum', get: () => (P ? P.rules.fams : []), set: v => { if (P) P.rules.fams = v; },
-  counts: false, anyLabel: 'None picked', note: 'used by the rows set to My types; saved as you pick', emptyFoot: 'No types picked yet.', short: true, after: () => { if (P) saveProfile(); } });
+// v0.62: one type picker per severity row (All types unless some are picked)
+const rowPicks = SEVS.map(k => makePicker({ btn: 'rb' + k, panel: 'rp' + k, sum: 'rs' + k,
+  get: () => (P && P.rules.rows ? P.rules.rows[k].fams : []), set: v => { if (P && P.rules.rows) P.rules.rows[k].fams = v; },
+  counts: false, anyLabel: 'All types', note: 'saved as you pick', emptyFoot: 'All types ping.', short: true, after: () => { if (P) saveProfile(); } }));
 $('q').oninput = e => { st.q = e.target.value; st.shown = 5; render(); };
 $('moreBtn').onclick = () => { st.shown += 20; render(); };   // v0.38: 5 at first, then 20 more a tap
 $('list').addEventListener('click', async e => {
@@ -1080,14 +1081,14 @@ function showProfile() {
   $('plAdd').hidden = !P.owner; $('faaImp').hidden = !P.owner;
   $('emailNote').textContent = (P.emailReady ? 'Each ping has a stop link and a Manage my pings link. ' : 'Email sending is still being set up; pings start once it is ready. ')
     + 'Your address is used only for your pings and sign-in codes, never shared or sold.';
-  const sc = scopeOf(P.rules);
-  SEVS.forEach(k => $('rScope').querySelectorAll(`input[name="sc${k}"]`).forEach(i => { i.checked = i.value === sc[k]; }));
+  P.rules = { rows: rowsOf(P.rules) };
+  SEVS.forEach(k => { const on = P.rules.rows[k].on; $('rRows').querySelector(`[data-row="${k}"]`).checked = on; $('rb' + k).hidden = !on; if (!on) $('rp' + k).hidden = true; });
   $('pEmail').checked = !!P.emailOn;
   drawChips();
   $('log').innerHTML = (P.log || []).map(l => `<li>${dmyT(l.at)} · ${esc(l.text)}</li>`).join('') || '<li>None yet.</li>';
   render();
 }
-function drawChips() { rulePick.summary(); rulePick.draw(); }
+function drawChips() { rowPicks.forEach(r => { r.summary(); r.draw(); }); }
 
 // ------------------------------------------------------------ watch list
 // The list lives on this device (v0.3), so watching needs no profile: you follow it here, passively.
@@ -1206,7 +1207,7 @@ async function signedIn(d, note) {
 }
 async function saveProfile(part, quiet) {
   const body = part || {
-    rules: { scope: Object.fromEntries(SEVS.map(k => [k, ($('rScope').querySelector(`input[name="sc${k}"]:checked`) || {}).value || 'off'])), fams: P.rules.fams || [] },
+    rules: { rows: Object.fromEntries(SEVS.map(k => [k, { on: $('rRows').querySelector(`[data-row="${k}"]`).checked, fams: (P.rules.rows && P.rules.rows[k] && P.rules.rows[k].fams) || [] }])) },
     emailOn: $('pEmail').checked,
   };
   try { P = await authed('profile', body); showProfile(); if (!quiet) flash('Saved.'); }
@@ -1214,7 +1215,7 @@ async function saveProfile(part, quiet) {
 }
 // changes save as they're made (v0.51; no Save button)
 ['pEmail'].forEach(id => $(id).addEventListener('change', () => saveProfile()));
-$('rScope').addEventListener('change', () => saveProfile());   // v0.62: a severity's radio
+$('rRows').addEventListener('change', e => { if (e.target.dataset.row) saveProfile(); });   // v0.62: a severity row on/off
 
 const siMsg = (t, bad) => { const m = $('siMsg'); m.style.color = bad ? 'var(--amber)' : 'var(--teal)'; m.textContent = t || ''; };
 function siReset() { stopWaiting(); LS.set('tpga-pending', null); $('siStep1').hidden = false; $('siStep2').hidden = true; $('siCodeRow').hidden = true; $('siOtp').value = ''; siMsg(''); }

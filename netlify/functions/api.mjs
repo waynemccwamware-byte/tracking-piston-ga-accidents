@@ -23,7 +23,7 @@
 // Storage: user/<id> profile · sess/<id> session hashes · emails {sha256(email): id} · counts (daily funnel) ·
 // schema (2 = v0.51 accounts) · backup-v1 (profiles as they were before the v0.51 migration) · codemap {old code: id}
 
-import { scopeOf, SEVS } from '../lib/common.mjs';
+import { rowsOf, SEVS } from '../lib/common.mjs';
 import { blobs, json, page, apiUrl, unsubUrl, manageUrl, casesForTail, caseByNumber, slimCase, tailKey, sendEmail, emailReady, APP_URL, sinceNow, fmtDate } from '../lib/common.mjs';
 import { runPoll } from '../lib/poll-core.mjs';
 import { buildPing } from '../lib/ping-email.mjs';
@@ -59,9 +59,7 @@ const pub = (p, extra = {}) => ({
 });
 
 function cleanRules(r) {
-  r = r && typeof r === 'object' ? r : {};
-  const fams = Array.isArray(r.fams) ? r.fams.slice(0, 60).map(x => String(x).slice(0, 60)) : [];
-  return { scope: scopeOf({ ...r, fams }), fams };   // v0.62: one scope per severity (older shapes converted)
+  return { rows: rowsOf(r && typeof r === 'object' ? r : {}) };   // v0.62: one row per severity (older shapes converted)
 }
 
 function mergeWatches(oldW, inW) {
@@ -177,7 +175,7 @@ export default async (req, context) => {
         if (!p || !p.email || p.emailVerified === false) continue;
         if (!(await ownerOf(p.email))) accounts++;   // the funnel leaves Wayne out; the subscriber count includes him (his call, 27-Nov-2026)
         const r = p.rules || {};
-        if (!p.emailOn || !(Object.values(scopeOf(r)).some(v => v !== 'off') || (p.watches || []).length)) continue;
+        if (!p.emailOn || !(Object.values(rowsOf(r)).some(v => v.on) || (p.watches || []).length)) continue;
         addrs.add(norm(p.email));
       }
       const c = (await B.get('counts')) || { d: {} };
@@ -231,7 +229,7 @@ export default async (req, context) => {
       let p = index[eh] ? await B.get('user/' + index[eh]) : null;
       if (!p) {
         p = { code: newId(), email: raw, emailOn: true, emailVerified: false,
-          rules: cleanRules({ scope: { Fatal: 'any' } }), watches: [], log: [], created: new Date().toISOString() };
+          rules: cleanRules({ rows: { Fatal: { on: true } } }), watches: [], log: [], created: new Date().toISOString() };
         index[eh] = p.code;
         const ids = (await B.get('users')) || [];
         ids.push(p.code);
@@ -409,16 +407,13 @@ export default async (req, context) => {
       const st = await B.get('cases');
       const c = Object.values((st && st.cases) || {}).filter(x => x.fatal > 0 && (!x.type || /accident/i.test(x.type))).sort((a, b) => b.date.localeCompare(a.date))[0];
       // v0.57 (Wayne, 04-Dec-2026): the test lists the ping settings as they stand (same reading as the page's boxes)
-      const r0 = p.rules || {}, sc = scopeOf(r0);
-      const typesTxt = (r0.fams || []).length ? r0.fams.join(', ') : 'none picked';
-      const lbl = { Fatal: 'Fatal', Serious: 'Serious', Minor: 'Minor', None: 'No injuries' };
-      const sevTxt = SEVS.filter(k => sc[k] !== 'off').map(k => `${lbl[k]}: ${sc[k] === 'any' ? 'all types' : 'my types'}`).join('; ');
+      const rw = rowsOf(p.rules), lbl = { Fatal: 'Fatal', Serious: 'Serious', Minor: 'Minor', None: 'No injuries' };
+      const sevTxt = SEVS.filter(k => rw[k].on).map(k => `${lbl[k]}: ${rw[k].fams.length ? rw[k].fams.join(', ') : 'all types'}`).join('; ');
       const ws = (p.watches || []).map(w => w.label ? `${w.id} (${w.label})` : w.id);
       const settings = [
         ['Sent to', p.email],
         ['Pings', p.emailOn ? 'on' : 'paused (only test pings are sent)'],
         ['New accidents', sevTxt || 'none'],
-        ['My types', typesTxt],
         ['Watch list', ws.length ? ws.slice(0, 12).join(', ') + (ws.length > 12 ? ` and ${ws.length - 12} more` : '') : 'empty'],
       ];
       const r = await sendEmail(p.email, c ? buildPing([{ kind: 'new', c }], { unsub: unsubUrl(p), manage: manageUrl(p), test: true, settings }) : {
