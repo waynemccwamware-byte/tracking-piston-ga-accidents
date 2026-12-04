@@ -185,7 +185,9 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
   const nowList = Object.values(now);
   Object.keys(prelims).forEach(k => {
     const pr = prelims[k];
-    const hit = nowList.find(c => c.reg === pr.reg && dayDiff(c.date, pr.date) <= PRELIM_MATCH_DAYS);
+    // v0.61: NC/NX/NL/NR antiques match their plain N-number (FAA "N22122" = NTSB "NC22122", Aeronca, Flora IN)
+    const bare = t => String(t || '').replace(/^N[CXLR](?=[1-9])/, 'N');
+    const hit = nowList.find(c => bare(c.reg) === bare(pr.reg) && dayDiff(c.date, pr.date) <= PRELIM_MATCH_DAYS);
     if (hit) { if (pr.notified && pr.fatal && !pr.quietSeed) pingedViaPrelim.add(hit.ntsb); delete prelims[k]; return; }
     if (dayDiff(pr.date, T) > PRELIM_KEEP_DAYS) delete prelims[k];
   });
