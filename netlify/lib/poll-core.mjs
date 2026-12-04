@@ -152,8 +152,8 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
     // v0.27: FAA refuses now and then; prelim entries already listed are kept. Flag it only after 3 hours of failures.
     state.faaFailSince = state.faaFailSince || started;
     status.counts.faa = 'not read this time: ' + e.message;
-    // v0.58: about once an hour, check the FAA's new export link and the old one (blob faa-probe; GET ?op=faa-probe)
-    if (!state.faaProbeAt || Date.now() - Date.parse(state.faaProbeAt) > 55 * 60e3) {
+    // v0.58: every 6 hours (kept light while we ask the FAA), check the FAA's new export link and the old one (blob faa-probe; GET ?op=faa-probe)
+    if (!state.faaProbeAt || Date.now() - Date.parse(state.faaProbeAt) > 6 * 3600e3) {
       state.faaProbeAt = started;
       try { await B.set('faa-probe', await probeFaa()); } catch (pe) { /* diagnostic only */ }
     }
