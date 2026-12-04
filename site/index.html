@@ -432,7 +432,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.59</span>
+    <span class="ver mono">v0.60</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -543,6 +543,16 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
           <input type="url" id="plUrl" placeholder="Source link (https://…)" style="flex:1 1 220px" aria-label="Source link">
           <button class="btn sm primary" id="plSave" type="button">Add</button>
         </div>
+      </details>
+      <!-- v0.60 (Wayne, 04-Dec-2026): admin import of the FAA notices file while the FAA refuses the app's own reads -->
+      <details id="faaImp" hidden style="margin-top:6px">
+        <summary class="note" style="cursor:pointer">Import FAA notices (admin only)</summary>
+        <p class="note">While the FAA refuses the app's hourly read: on the FAA's <a href="https://www.faa.gov/data_research/accident_incident/preliminary_data" target="_blank" rel="noopener">Preliminary Accident and Incident Notices</a> page, tap "Click here to download the data in the dashboard", then choose that file here. The app checks it right away; new fatal prelims ping as usual.</p>
+        <div class="ctls">
+          <input type="file" id="faaFile" accept=".csv,text/csv" aria-label="FAA notices file">
+          <button class="btn sm" id="faaGo" type="button">Import</button>
+        </div>
+        <p class="note" id="faaMsg" style="margin:4px 0 0"></p>
       </details>
     </section>
 
@@ -668,6 +678,7 @@ async function loadFeed(bust) {
     if (d.asOf) line += ` · NTSB checked ${dmyT(d.asOf)}`;
     // v0.39: FAA's notices are a bonus source; show when they were last read, in gray, never as a red error
     if (d.faaLastOk) line += ` · FAA notices read ${dmyT(d.faaLastOk)}`;
+    else if (d.faaFailSince && d.faaImportAt) line += ` · FAA notices imported ${dmyT(d.faaImportAt)}`;   // v0.60
     else if (d.faaFailSince) line += ` · FAA notices last read before ${dmyT(d.faaFailSince)}`;
     const err = s && s.error ? s.error.split('; ').filter(x => !/^FAA notices/.test(x)).join('; ') : '';
     if (s && !s.ok && err) line += ` · <span class="bad">last check had a problem: ${esc(err)}</span>`;
@@ -1002,11 +1013,11 @@ function flash(t, bad) { const m = $('msg'); m.textContent = t; m.className = 'm
 function showProfile() {
   $('noProfile').hidden = !!P; $('hasProfile').hidden = !P;
   drawStrip(); drawSample();
-  if (!P) $('plAdd').hidden = true;
+  if (!P) { $('plAdd').hidden = true; $('faaImp').hidden = true; }
   drawWatches();
   if (!P) return;
   $('meEmail').textContent = P.email;
-  $('plAdd').hidden = !P.owner;
+  $('plAdd').hidden = !P.owner; $('faaImp').hidden = !P.owner;
   $('emailNote').textContent = (P.emailReady ? 'Each ping has a stop link and a Manage my pings link. ' : 'Email sending is still being set up; pings start once it is ready. ')
     + 'Your address is used only for your pings and sign-in codes, never shared or sold.';
   const shown = sevOn(P.rules);
@@ -1224,6 +1235,20 @@ $('plSave').onclick = async () => {
     await loadFeed(true);
   } catch (e) { alert('Not added: ' + e.message); }
   $('plSave').disabled = false;
+};
+$('faaGo').onclick = async () => {
+  const f = $('faaFile').files[0], m = $('faaMsg');
+  const say = (t, bad) => { m.style.color = bad ? 'var(--amber)' : 'var(--teal)'; m.textContent = t; };
+  if (!f) { say('Choose the downloaded FAA file first.', true); return; }
+  $('faaGo').disabled = true; say('Importing…');
+  try {
+    const d = await authed('faa-import', { csv: await f.text(), name: f.name });
+    say(`Imported ${d.notices} notices (${d.accidents} accidents), ${d.from ? dmy(d.from) : '?'} to ${d.to ? dmy(d.to) : '?'}. Checking now…`);
+    const r = await fetch(API + '?op=refresh', { method: 'POST' });
+    say(`Imported ${d.notices} notices (${d.accidents} accidents), ${d.from ? dmy(d.from) : '?'} to ${d.to ? dmy(d.to) : '?'}. ` + (r.ok ? 'Checked; the list is up to date.' : 'It will be used at the next hourly check.'));
+    loadFeed(true);
+  } catch (e) { say('Not imported: ' + e.message, true); }
+  $('faaGo').disabled = false;
 };
 $('test').onclick = async () => {
   $('test').disabled = true;

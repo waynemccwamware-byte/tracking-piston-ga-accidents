@@ -26,7 +26,7 @@
 import { blobs, json, page, apiUrl, unsubUrl, manageUrl, casesForTail, caseByNumber, slimCase, tailKey, sendEmail, emailReady, APP_URL, sinceNow, fmtDate } from '../lib/common.mjs';
 import { runPoll } from '../lib/poll-core.mjs';
 import { buildPing } from '../lib/ping-email.mjs';
-import { prelimId, stateCode } from '../lib/faa-prelim.mjs';
+import { prelimId, stateCode, noticesFromCsv } from '../lib/faa-prelim.mjs';
 import { family } from '../lib/common.mjs';
 
 const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -167,7 +167,7 @@ export default async (req, context) => {
         .sort((a, b) => b.date.localeCompare(a.date) || b.ntsb.localeCompare(a.ntsb));
       const prelims = Object.values((state && state.prelims) || {}).map(({ notified, firstSeen, quietSeed, ...p }) => p)
         .sort((a, b) => b.date.localeCompare(a.date));
-      return json(200, { since: sinceNow(), coveredFrom: state ? (state.coveredFrom || ((state.backfillTo || state.backfillDone) ? '2026-10-01' : null)) : null, asOf: state ? state.asOf : null, faaLastOk: (state && state.faaLastOk) || null, faaFailSince: (state && state.faaFailSince) || null, status: status || null, cases, prelims },
+      return json(200, { since: sinceNow(), coveredFrom: state ? (state.coveredFrom || ((state.backfillTo || state.backfillDone) ? '2026-10-01' : null)) : null, asOf: state ? state.asOf : null, faaLastOk: (state && state.faaLastOk) || null, faaFailSince: (state && state.faaFailSince) || null, faaImportAt: (state && state.faaImportAt) || null, status: status || null, cases, prelims },
         { 'Cache-Control': 'public, max-age=60' });
     }
 
@@ -363,6 +363,24 @@ export default async (req, context) => {
       await B.del('user/' + p.code);
       await B.del('sess/' + p.code);
       return json(200, { ok: true });
+    }
+
+    // v0.60 (Wayne, 04-Dec-2026): admin import of the FAA notices file, downloaded by hand in a browser while the
+    // FAA refuses the app's own reads. Stored as blob faa-import; the next check (run right after by the page)
+    // uses it in place of the refused read, so prelims and fatal pings work as before.
+    if (op === 'faa-import' && req.method === 'POST') {
+      if (!isOwner(p)) return json(403, { error: 'Admin only' });
+      const body = await req.json().catch(() => ({}));
+      const csv = String(body.csv || '');
+      if (csv.length < 50 || csv.length > 8e6) return json(400, { error: 'That file is empty or too large' });
+      let ns;
+      try { ns = noticesFromCsv(csv); }
+      catch (e) { return json(400, { error: 'Not the FAA notices layout I know: ' + e.message, head: csv.slice(0, 400) }); }
+      if (!ns.length) return json(400, { error: 'No notices found in that file', head: csv.slice(0, 400) });
+      const dates = ns.map(n => n.date).filter(Boolean).sort();
+      const acc = ns.filter(n => /ACCIDENT/.test(n.type)).length;
+      await B.set('faa-import', { at: new Date().toISOString(), name: String(body.name || '').slice(0, 120), notices: ns });
+      return json(200, { ok: true, notices: ns.length, accidents: acc, from: dates[0] || null, to: dates[dates.length - 1] || null });
     }
 
     if ((op === 'prelim-add' || op === 'prelim-del') && req.method === 'POST') {

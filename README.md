@@ -199,3 +199,12 @@ the FAA contact, and an admin import button.
   Petaluma CA, 28-Nov-2026. Stored cases are re-tested each run, so they drop out at the next check.
 - `realTail`: only real N-numbers (incl. NC/NX/NL/NR) count as a registration; "DEREGISTERED" etc. become none (was
   shown as "NDEREGISTERED", ERA27LA055). Stored cases are cleaned each run.
+
+## Import FAA notices by hand (v0.60, 04-Dec-2026)
+
+While the FAA's edge refuses the app (403 "Access Denied" from errors.edgesuite.net on both the old and new export,
+04-Dec-2026), the admin downloads the notices file in a browser and loads it under "Import FAA notices (admin only)".
+`POST ?op=faa-import {csv, name}` (admin session) parses it with `noticesFromCsv` and stores blob `faa-import`; the page
+then runs a check (`op=refresh`), which uses a newer import in place of the refused read (`state.faaImportUsed`).
+Status line: "FAA notices imported dd-mmm-yyyy hh:mm". No scheduled download from Wayne's Mac: that would be the same
+automated access the FAA refuses; we've asked the FAA instead (Anne Torgerson, 27-Nov and 04-Dec-2026).

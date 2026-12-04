@@ -136,7 +136,16 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
   //     listed when this went live don't all ping at once.
   const prelims = { ...(state.prelims || {}) };
   try {
-    const ns = await fetchFaaNotices();
+    // v0.60 (Wayne, 04-Dec-2026): while the FAA refuses the app, Wayne loads the notices file in his browser
+    // (admin "Import FAA notices"); a check uses a newer import in place of the refused read.
+    let ns, via = 'read';
+    try { ns = await fetchFaaNotices(); }
+    catch (fe) {
+      const imp = await B.get('faa-import').catch(() => null);
+      if (!imp || !imp.notices || (state.faaImportUsed && imp.at <= state.faaImportUsed)) throw fe;
+      ns = imp.notices; via = 'import'; state.faaImportUsed = imp.at; state.faaImportAt = imp.at;
+      status.counts.faaRead = 'refused: ' + fe.message;
+    }
     let kept = 0;
     for (const n of ns) {
       if (!/ACCIDENT/.test(n.type) || !n.st || n.date < SINCE || !prelimIsPiston(n)) continue;
@@ -145,9 +154,8 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
       kept++;
     }
     state.prelimSeeded = true;
-    state.faaFailSince = null;
-    state.faaLastOk = started;   // v0.39: shown on the page in gray
-    status.counts.faa = `${ns.length} notices, ${kept} piston accidents`;
+    if (via === 'read') { state.faaFailSince = null; state.faaLastOk = started; }   // v0.39: shown on the page in gray
+    status.counts.faa = `${ns.length} notices, ${kept} piston accidents` + (via === 'import' ? ' (imported by hand)' : '');
   } catch (e) {
     // v0.27: FAA refuses now and then; prelim entries already listed are kept. Flag it only after 3 hours of failures.
     state.faaFailSince = state.faaFailSince || started;
