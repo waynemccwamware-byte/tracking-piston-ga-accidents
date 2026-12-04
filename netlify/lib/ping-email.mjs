@@ -37,7 +37,10 @@ function rows(it) {
     const p = it.pr;
     return {
       top: `${fmtDate(p.date)} · ${p.city}${p.st ? ', ' + p.st : ''}`,
-      lines: [['Injuries', 'Fatal (number not yet stated)'],
+      lines: [['Injuries', p.nFatal ? `${p.nFatal} fatal` : 'Fatal (number not yet stated)'],
+        // v0.60: FAA's 01-Dec-2026 notices carry a one-line description, flight phase and damage
+        ...(p.remark ? [['What happened', p.remark + (p.phase && p.phase !== 'unknown' ? ` (${p.phase})` : '')]] : []),
+        ...(p.damage && !/unknown|none/.test(p.damage) ? [['Aircraft', p.damage]] : []),
         ['Source', `${p.src === 'FAA' ? 'FAA preliminary notice' : 'Prelim entry'}${p.entered ? ', entered ' + fmtDate(p.entered) : ''}. NTSB hasn't listed it yet; preliminary and subject to change.`]],
       links: [['Open in the app', appUrl(p.id)], p.reg ? ['FAA Registry', regUrl(p.reg)] : null].filter(Boolean),
     };

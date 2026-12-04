@@ -24,7 +24,10 @@ export function prelimFromNotice(n) {
   const fam = family(n.make, n.model);
   return { prelim: true, id: prelimId(n.reg, n.date), src: 'FAA', srcUrl: FAA_PAGE, entered: n.entered || '', date: n.date,
     reg: n.reg, make: n.make, model: n.model, city: n.city, st: n.st, type: n.type || 'ACCIDENT', fatal: !!n.fatal,
-    brand: fam[0] || '', fam: fam[1] || '' };
+    brand: fam[0] || '', fam: fam[1] || '',
+    // v0.60: the 01-Dec-2026 FAA layout adds these (absent from older notices and hand entries)
+    ...(n.remark != null ? { nFatal: n.nFatal || 0, nSerious: n.nSerious || 0, nMinor: n.nMinor || 0, damage: n.damage || '',
+      phase: n.phase || '', farPart: n.farPart || '', remark: n.remark || '' } : {}) };
 }
 export function prelimIsPiston(n) {
   const mk = String(n.make || '').toUpperCase();

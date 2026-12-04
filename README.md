@@ -208,3 +208,10 @@ While the FAA's edge refuses the app (403 "Access Denied" from errors.edgesuite.
 then runs a check (`op=refresh`), which uses a newer import in place of the refused read (`state.faaImportUsed`).
 Status line: "FAA notices imported dd-mmm-yyyy hh:mm". No scheduled download from Wayne's Mac: that would be the same
 automated access the FAA refuses; we've asked the FAA instead (Anne Torgerson, 27-Nov and 04-Dec-2026).
+
+FAA's 01-Dec-2026 layout (faa_ai_prelim.csv, one row per notice) is read by `noticesFromRows`; the old grouped layout
+still works. The new one adds injury counts (crew, cabin, passengers, ground, unknown → `nFatal/nSerious/nMinor`),
+damage, flight phase, FAR part and FAA's one-line description (`remark`, turned into sentence case, so proper nouns
+come out lower case, e.g. "gulf of america"). Prelim rows and pings show the fatal count and the description. The
+hourly read now tries the new export link. Tested on Wayne's 04-Dec-2026 download: 184 notices, 47 accidents, 35 kept
+as piston airplanes; all 12 left out were right (helicopters, L-39, King Air, 737, RX-7 balloon, P210 crash in Italy).

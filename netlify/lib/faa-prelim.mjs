@@ -48,9 +48,40 @@ export function parseCsv(text) {
 const mdyToIso = s => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s || ''); return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : ''; };
 
 // -> [{reg, date, entered, make, model, city, stName, st, type, fatal}]
+// v0.60 (04-Dec-2026): FAA's 01-Dec-2026 export (view faa_ai_prelim, file faa_ai_prelim.csv) is one row per notice
+// with plain column names, and it now carries injury counts, damage, flight phase and FAA's one-line description.
+// Header seen 04-Dec-2026 (Wayne's download, 184 notices, events 02-Nov to 03-Dec-2026):
+//   ACFT_DMG_DESC, ACFT_MAKE_NAME, ACFT_MODEL_NAME, …_INJ_FATAL/_SERIOUS/_MINOR (crew, cabin crew, passengers, ground,
+//   unknown), ENTRY_DATE, EVENT_LCL_DATE, EVENT_TYPE_DESC, FAR_PART, FATAL_FLAG, FLT_ACTIVITY, FLT_PHASE,
+//   LOC_CITY_NAME, LOC_CNTRY_NAME, LOC_STATE_NAME, MAX_INJ_LVL, REGIST_NBR, RMK_TEXT, UniqueID, UPDATED
+// FAA writes in capitals; descriptions are turned into sentence case (words with digits kept as they are).
+const sentence = t => String(t || '').trim().toLowerCase()
+  .replace(/(^|[.!?]\s+)([a-z])/g, (m, a, b) => a + b.toUpperCase())
+  .replace(/\b([a-z]*\d[a-z0-9]*)\b/g, w => w.toUpperCase())
+  .replace(/\b(faa|ntsb|atc|ifr|vfr|ils|gps|n\d\w*)\b/g, w => w.toUpperCase());
+function noticesFromRows(rows) {
+  const h = rows[0].map(x => x.trim()), ix = n => h.indexOf(n);
+  const need = ['REGIST_NBR', 'EVENT_LCL_DATE', 'EVENT_TYPE_DESC', 'ACFT_MAKE_NAME', 'ACFT_MODEL_NAME', 'LOC_CITY_NAME'];
+  const miss = need.filter(n => ix(n) < 0);
+  if (miss.length) throw new Error('FAA notices CSV layout changed (missing ' + miss.join(', ') + ')');
+  const sum = (r, kind) => ['FLT_CRW', 'CBN_CRW', 'PAX', 'GRND', 'UNK'].reduce((a, g) => a + (parseInt(r[ix(`${g}_INJ_${kind}`)], 10) || 0), 0);
+  const v = (r, n) => (ix(n) < 0 ? '' : String(r[ix(n)] || '').trim());
+  return rows.slice(1).map(r => {
+    const reg = v(r, 'REGIST_NBR').toUpperCase().replace(/[\s-]/g, '');
+    const stName = v(r, 'LOC_STATE_NAME'), nFatal = sum(r, 'FATAL');
+    return { reg, date: v(r, 'EVENT_LCL_DATE').slice(0, 10), entered: v(r, 'ENTRY_DATE').slice(0, 10),
+      make: v(r, 'ACFT_MAKE_NAME'), model: v(r, 'ACFT_MODEL_NAME'), city: v(r, 'LOC_CITY_NAME'), stName, st: stateCode(stName),
+      type: v(r, 'EVENT_TYPE_DESC').toUpperCase(), fatal: v(r, 'FATAL_FLAG').toUpperCase() === 'YES' || nFatal > 0,
+      nFatal, nSerious: sum(r, 'SERIOUS'), nMinor: sum(r, 'MINOR'), maxInj: v(r, 'MAX_INJ_LVL').toLowerCase(),
+      damage: v(r, 'ACFT_DMG_DESC').toLowerCase(), phase: v(r, 'FLT_PHASE').toLowerCase(), farPart: v(r, 'FAR_PART'),
+      activity: v(r, 'FLT_ACTIVITY').toLowerCase(), remark: sentence(v(r, 'RMK_TEXT')) };
+  }).filter(n => n.reg && /^\d{4}-\d{2}-\d{2}$/.test(n.date));
+}
+
 export function noticesFromCsv(text) {
   const rows = parseCsv(String(text || '').replace(/^﻿/, ''));
   if (!rows.length) throw new Error('FAA notices CSV was empty');
+  if (rows[0].some(x => x.trim() === 'EVENT_LCL_DATE')) return noticesFromRows(rows);   // v0.60: 01-Dec-2026 layout
   const h = rows[0].map(x => x.trim());
   const idx = name => h.reduce((a, x, i) => (x === name ? a.concat(i) : a), []);
   const need = ['UniqueID', 'REGIST_NBR', 'AIRCRAFT_MODEL', 'CITY', 'EVENT DATE', 'EVENT TYPE'];
@@ -85,7 +116,7 @@ export async function fetchFaaNotices(ms = 5000) {
     if (i) await new Promise(r => setTimeout(r, 2500));
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
     try {
-      const r = await fetch(FAA_CSV, { headers: FAA_HEADERS, signal: ctl.signal });
+      const r = await fetch(FAA_CSV_NEW, { headers: FAA_HEADERS, signal: ctl.signal });   // v0.60: the 01-Dec-2026 export
       if (r.ok) return noticesFromCsv(await r.text());
       last = new Error('FAA notices answered ' + r.status);
       if (r.status < 403 || r.status === 404) break;   // retry only refusals/rate limits/server errors

@@ -672,7 +672,7 @@ async function loadFeed(bust) {
     st.cases = d.cases || [];
     // v0.16: prelim entries shaped like cases for the list (ntsb = the entry's id); kept out of st.cases, so the
     // key stats and trend stay NTSB-only
-    st.prelims = (d.prelims || []).map(p => ({ ...p, ntsb: p.id, fatal: p.fatal ? 1 : 0, prelimFatal: !!p.fatal }));
+    st.prelims = (d.prelims || []).map(p => ({ ...p, ntsb: p.id, fatal: p.nFatal || (p.fatal ? 1 : 0), serious: p.nSerious || 0, minor: p.nMinor || 0, prelimFatal: !!p.fatal }));
     const s = d.status;
     let line = st.cases.length.toLocaleString() + (st.cases.length === 1 ? ' accident' : ' accidents') + (st.prelims.length ? ` + ${st.prelims.length} prelim` : '');
     if (d.asOf) line += ` · NTSB checked ${dmyT(d.asOf)}`;
@@ -889,9 +889,12 @@ function fillHist() {
 }
 
 // v0.16 prelim rows: FAA preliminary notice (or manual entry), not in NTSB's data yet
-const plInj = c => c.prelimFatal ? 'Fatal (number not yet stated)' : 'Injuries not yet stated';
+// v0.60: FAA's 01-Dec-2026 notices give injury counts, damage, phase and a one-line description
+const plInj = c => c.nFatal ? `${c.nFatal} fatal` : c.prelimFatal ? 'Fatal (number not yet stated)' : c.nSerious ? `${c.nSerious} serious` : c.nMinor ? `${c.nMinor} minor` : c.remark != null ? 'No injuries reported' : 'Injuries not yet stated';
+const plWhat = c => { if (!c.remark) return ''; const x = [c.phase && c.phase !== 'unknown' ? c.phase : '', c.damage && !/unknown|none/.test(c.damage) ? 'aircraft ' + c.damage : ''].filter(Boolean).join(' · ');
+  return `<div style="margin:4px 0;font-size:13px;line-height:1.45">${esc(c.remark)}${x ? ` <span style="color:var(--text-muted)">(${esc(x)})</span>` : ''}</div>`; };
 function prelimRow(c) {
-  const sev = c.prelimFatal ? 'fatal' : 'none';
+  const sev = c.prelimFatal || c.nFatal ? 'fatal' : c.nSerious ? 'serious' : c.nMinor ? 'minor' : 'none';
   const loc = [c.city, c.st].filter(Boolean).join(', ');
   const tw = WL.some(w => w.kind === 'tail' && w.tail === c.reg);
   const src = c.src === 'FAA' ? `FAA preliminary notice${c.entered ? ', entered ' + dmy(c.entered) : ''}` : `Added by hand${c.entered ? ' ' + dmy(c.entered) : ''}`;
@@ -910,7 +913,7 @@ function prelimRow(c) {
   return `<div class="acc prelim ${sev}${c.ntsb === st.focus ? ' hl' : ''}" id="c-${esc(c.ntsb)}">
     <div class="acc-top"><span class="acc-ac">${esc(c.make)} ${esc(c.model)}<span class="reg">${esc(c.reg)}</span><span class="pl">PRELIM</span></span><span class="acc-date">${dmy(c.date)}</span></div>
     <div class="acc-mid"><span class="inj ${sev}">${plInj(c)}</span>${loc ? ' · ' + esc(loc) : ''}</div>
-    <div class="acc-meta"><span class="prelim-note">${src}. NTSB hasn't listed this accident yet; preliminary and subject to change.</span>${c.fam && c.fam !== c.model ? '<br>' + esc(c.fam) : ''}</div>
+    ${plWhat(c)}<div class="acc-meta"><span class="prelim-note">${src}. NTSB hasn't listed this accident yet; preliminary and subject to change.</span>${c.fam && c.fam !== c.model ? '<br>' + esc(c.fam) : ''}</div>
     ${histDiv(c)}
     <div class="acc-links">${links}<button class="watch-btn" type="button" data-close="${esc(c.ntsb)}">▴ Close</button>${P && P.owner ? `<button class="watch-btn" type="button" data-pldel="${esc(c.ntsb)}">Remove entry</button>` : ''}<button class="watch-btn" type="button" data-wtail="${esc(c.reg)}" aria-pressed="${tw}">${tw ? '★ Watching ' + esc(c.reg) : '☆ Watch ' + esc(c.reg)}</button></div>
     ${tw && !pingsOn() ? NUDGE : ''}
