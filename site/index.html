@@ -893,9 +893,11 @@ function fillHist() {
 const plInj = c => c.nFatal ? `${c.nFatal} fatal` : c.prelimFatal ? 'Fatal (number not yet stated)' : c.nSerious ? `${c.nSerious} serious` : c.nMinor ? `${c.nMinor} minor` : c.remark != null ? 'No injuries reported' : 'Injuries not yet stated';
 const plWhat = c => { if (!c.remark) return ''; const x = [c.phase && c.phase !== 'unknown' ? c.phase : '', c.damage && !/unknown|none/.test(c.damage) ? 'aircraft ' + c.damage : ''].filter(Boolean).join(' · ');
   return `<div style="margin:4px 0;font-size:13px;line-height:1.45">${esc(c.remark)}${x ? ` <span style="color:var(--text-muted)">(${esc(x)})</span>` : ''}</div>`; };
+// v0.61: FAA writes towns in capitals; show them like NTSB's ("SCURRY" -> "Scurry", "COEUR D'ALENE" -> "Coeur d'Alene")
+const town = t => /[a-z]/.test(t || '') ? (t || '') : String(t || '').toLowerCase().replace(/(^|[\s\-\/(])([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/\bD'([a-z])/gi, (m, b) => "d'" + b.toUpperCase()).replace(/\bMc([a-z])/g, (m, b) => 'Mc' + b.toUpperCase());
 function prelimRow(c) {
   const sev = c.prelimFatal || c.nFatal ? 'fatal' : c.nSerious ? 'serious' : c.nMinor ? 'minor' : 'none';
-  const loc = [c.city, c.st].filter(Boolean).join(', ');
+  const loc = [town(c.city), c.st].filter(Boolean).join(', ');
   const tw = WL.some(w => w.kind === 'tail' && w.tail === c.reg);
   const src = c.src === 'FAA' ? `FAA preliminary notice${c.entered ? ', entered ' + dmy(c.entered) : ''}` : `Added by hand${c.entered ? ' ' + dmy(c.entered) : ''}`;
   if (!st.open.has(c.ntsb)) {

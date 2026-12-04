@@ -32,11 +32,13 @@ function head(it) {
 }
 
 // the snapshot as label/value rows (plain text and HTML both use these)
+// v0.61: FAA writes towns in capitals; mixed case like NTSB's
+const town = t => /[a-z]/.test(t || '') ? (t || '') : String(t || '').toLowerCase().replace(/(^|[\s\-\/(])([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/\bD'([a-z])/gi, (m, b) => "d'" + b.toUpperCase()).replace(/\bMc([a-z])/g, (m, b) => 'Mc' + b.toUpperCase());
 function rows(it) {
   if (it.kind === 'prelim') {
     const p = it.pr;
     return {
-      top: `${fmtDate(p.date)} · ${p.city}${p.st ? ', ' + p.st : ''}`,
+      top: `${fmtDate(p.date)} · ${town(p.city)}${p.st ? ', ' + p.st : ''}`,
       lines: [['Injuries', p.nFatal ? `${p.nFatal} fatal` : 'Fatal (number not yet stated)'],
         // v0.60: FAA's 01-Dec-2026 notices carry a one-line description, flight phase and damage
         ...(p.remark ? [['What happened', p.remark + (p.phase && p.phase !== 'unknown' ? ` (${p.phase})` : '')]] : []),
