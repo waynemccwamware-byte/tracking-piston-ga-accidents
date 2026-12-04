@@ -178,8 +178,7 @@ export default async (req, context) => {
       let accounts = 0;
       for (const p of profiles) {
         if (!p || !p.email || p.emailVerified === false) continue;
-        if (await ownerOf(p.email)) continue;
-        accounts++;
+        if (!(await ownerOf(p.email))) accounts++;   // the funnel leaves Wayne out; the subscriber count includes him (his call, 27-Nov-2026)
         const r = p.rules || {};
         if (!p.emailOn || !(r.fatal || r.newOn || (p.watches || []).length)) continue;
         addrs.add(norm(p.email));
@@ -188,7 +187,6 @@ export default async (req, context) => {
       const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
       const last30 = { new: 0, confirmed: 0, back: 0 };
       for (const [d, v] of Object.entries(c.d)) if (d >= since) for (const k in last30) last30[k] += v[k] || 0;
-      // `subscribers` leaves out Wayne's own address from v0.51
       return json(200, { subscribers: addrs.size, funnel: { accounts, last30, countedFrom: Object.keys(c.d).sort()[0] || null }, asOf: new Date().toISOString() },
         { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
     }

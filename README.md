@@ -146,8 +146,8 @@ Control Panel's pop-up each keep their own storage (and iOS can clear it), so co
 - **Storage:** `user/<id>` (the old code kept as an internal id, never shown), `sess/<id>` (session hashes, up to 20
   devices), `emails` {sha256(address): id}, `counts` (daily funnel), `signin-limits`.
 - **Limits:** one sign-in email per address a minute, 40 a day in all (Resend free plan 100 a day; pings capped at 90).
-- **Admin** (prelim entries): by address hash (`OWNER_EMAILS` in api.mjs), not code. Wayne's address is also left out
-  of `subscribers` and the funnel.
+- **Admin** (prelim entries): by address hash (`OWNER_EMAILS` in api.mjs), not code. Wayne's address is left out of the funnel
+  (`accounts`, `last30`) but still counted in `subscribers`.
 - **Funnel:** `?op=subscribers` → `funnel: {accounts, last30: {new, confirmed, back}, countedFrom}` (numbers only).
 - **Migration (once, on first call after deploy; `schema` = 2):** saves every old profile to `backup-v1`; profiles
   with a confirmed address become accounts (same address merged, watches combined); profiles never confirmed are
