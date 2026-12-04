@@ -108,7 +108,7 @@ width. No "better/worse than trend" text for now (Wayne, 26-Nov-2026). `site/dat
 (fatal accidents a year, 2000 on) and `qshare`; rebuild each January with
 `python3 tools/build-trend.py <piston-ga-stats>/site/data/accidents.json`.
 
-## Forgot my code (v0.48, 03-Dec-2026)
+## Forgot my code (v0.48, 03-Dec-2026) — superseded by v0.51 below
 
 - "Forgot your code?" under "use an existing code" in Pings: the user enters their email; `POST ?op=recover` emails the
   code of every profile whose **confirmed** address matches, each with a `?code=` link that restores it on that device
@@ -117,7 +117,7 @@ width. No "better/worse than trend" text for now (Wayne, 26-Nov-2026). `site/dat
 - Fix: on page load the saved code was forgotten after *any* failed profile fetch (network blip, server error), which
   could lose a user's code. Now it's forgotten only when the server says the profile doesn't exist (404/400).
 
-## One-step signup and funnel counts (v0.50, 03-Dec-2026)
+## One-step signup and funnel counts (v0.50, 03-Dec-2026) — superseded by v0.51 below
 
 - Pings section with no profile: an email box and **Ping me** (`POST ?op=signup`). A new address gets a new profile
   (fatal pings on) and the confirm link; the confirm page's "Open" link carries `?code=`, so the profile opens in
@@ -127,3 +127,32 @@ width. No "better/worse than trend" text for now (Wayne, 26-Nov-2026). `site/dat
   2 minutes, 40 a day in all.
 - `?op=subscribers` also returns `funnel: {profiles, withEmail, confirmed}` (numbers only) to see where setup stalls.
 - `?op=profile-new` is kept on the server but no longer used by the page.
+
+## Accounts by email address (v0.51, 03-Dec-2026)
+
+Why: the old 12-character profile code lived only in the browser. On iPhone, Safari, Chrome, Gmail's browser and the
+Control Panel's pop-up each keep their own storage (and iOS can clear it), so codes got lost, and setup took five steps.
+
+- **The account is the email address.** Pings section, signed out: one email box and **Ping me**. `POST ?op=signin`
+  emails a 6-digit code (also in the subject line) and a link, both good for 30 minutes. A new address gets an
+  account; a known one is signed in. Same answer either way.
+- **Sign in** by typing the code (works in any browser, including the Control Panel's pop-up) or tapping the link
+  (`#s=<id>.<token>`, token after # so it never reaches a server log). `POST ?op=verify` returns a session
+  (`<id>.<token>`, kept in localStorage `tpga-session`, sent as header `X-Session`) that lasts until Sign out.
+  Verifying also confirms the address, so pings start then. 5 wrong codes and the code is dead.
+- **Manage my pings** link in every ping email (`#m=<id>.<mtoken>`) signs in the same way.
+- **Signed in:** settings save as you change them (no Save button), "Send pings" untick = pause, Send a test ping,
+  Sign out, Delete my account and address (`POST ?op=delete`).
+- **Storage:** `user/<id>` (the old code kept as an internal id, never shown), `sess/<id>` (session hashes, up to 20
+  devices), `emails` {sha256(address): id}, `counts` (daily funnel), `signin-limits`.
+- **Limits:** one sign-in email per address a minute, 40 a day in all (Resend free plan 100 a day; pings capped at 90).
+- **Admin** (prelim entries): by address hash (`OWNER_EMAILS` in api.mjs), not code. Wayne's address is also left out
+  of `subscribers` and the funnel.
+- **Funnel:** `?op=subscribers` → `funnel: {accounts, last30: {new, confirmed, back}, countedFrom}` (numbers only).
+- **Migration (once, on first call after deploy; `schema` = 2):** saves every old profile to `backup-v1`; profiles
+  with a confirmed address become accounts (same address merged, watches combined); profiles never confirmed are
+  deleted; `codemap` maps old codes to accounts. A browser still holding an old code is signed in automatically
+  (`POST ?op=migrate`) until 01-Feb-2027 — remove that op and `codemap` after then. Old stop links keep working.
+- **poll-core** now writes each profile onto a fresh read (watch state, ping log, send count only), so a sign-in or
+  settings change made during a check isn't undone.
+- Removed: `profile-new`, `recover`, `signup`, `confirm-again`, code-based access.

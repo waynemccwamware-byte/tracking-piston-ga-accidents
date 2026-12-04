@@ -58,7 +58,7 @@ function rows(it) {
   return { top: `${fmtDate(c.date)} · ${c.city}${c.st ? ', ' + c.st : ''}`, lines, links };
 }
 
-export function buildPing(items, { unsub = '', test = false } = {}) {
+export function buildPing(items, { unsub = '', manage = '', test = false } = {}) {
   const hs = items.map(head);
   const nF = hs.filter(h => h.fatal && !/^Watch/.test(h.tag)).length, nW = items.filter(i => i.kind === 'watch').length, nN = items.length - nF - nW;
   const one = h => `${h.tag}: ${h.ac} ${h.reg}`;
@@ -77,7 +77,7 @@ export function buildPing(items, { unsub = '', test = false } = {}) {
     r.links.forEach(([k, v]) => tx.push(`${k}: ${v}`));
     tx.push('');
   });
-  tx.push('--', `Tracking Piston GA Accidents (GeezerGeek Pilot). Change these emails in Pings (section 1) of ${APP_URL}`);
+  tx.push('--', `Tracking Piston GA Accidents (GeezerGeek Pilot). Manage my pings: ${manage || APP_URL}`);
   if (unsub) tx.push(`Stop all emails with one click: ${unsub}`);
   const text = tx.join('\n');
 
@@ -98,7 +98,7 @@ export function buildPing(items, { unsub = '', test = false } = {}) {
 <tr><td style="padding:0 2px 10px;font:600 13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#9a6a12">Tracking Piston GA Accidents · ping${items.length > 1 ? ` · ${items.length} items` : ''}</td></tr>
 ${test ? `<tr><td style="padding:0 2px 10px;font:13px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#5b6675">This is a test ping: it shows how a real one looks, using the newest fatal accident in the list.</td></tr>` : ''}
 <tr><td>${items.map(card).join('')}</td></tr>
-<tr><td style="padding:6px 2px 0;font:12px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#7a8594">Tracking Piston GA Accidents (GeezerGeek Pilot). <a href="${APP_URL}#secPings" style="color:#0b7a72">Change these emails</a>${unsub ? ` · <a href="${esc(unsub)}" style="color:#0b7a72">Stop all emails</a>` : ''}</td></tr>
+<tr><td style="padding:6px 2px 0;font:12px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#7a8594">Tracking Piston GA Accidents (GeezerGeek Pilot). <a href="${esc(manage || APP_URL + '#secPings')}" style="color:#0b7a72">Manage my pings</a>${unsub ? ` · <a href="${esc(unsub)}" style="color:#0b7a72">Stop all emails</a>` : ''}</td></tr>
 </table></td></tr></table></body></html>`;
   return { title, text, html };
 }

@@ -11,7 +11,7 @@
 
 import {
   blobs, sinceFor, APP_URL, casesByEventDate, casesModified, caseByNumber, casesForTail, slimCase, isPiston, fingerprint,
-  sendEmail, unsubUrl, CAP_DAY_ALL, CAP_DAY_PROFILE, caseLine, injuryText, reportPdf, fmtDate, tailKey, family,
+  sendEmail, unsubUrl, manageUrl, CAP_DAY_ALL, CAP_DAY_PROFILE, caseLine, injuryText, reportPdf, fmtDate, tailKey, family,
 } from './common.mjs';
 import { fetchFaaNotices, FAA_NOT_PISTON, FAA_PAGE, prelimId } from './faa-prelim.mjs';
 import { buildPing } from './ping-email.mjs';
@@ -218,7 +218,7 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
     if (p.sentDay !== dayKey) { p.sentDay = dayKey; p.sentN = 0; }
     if (p.sentN >= CAP_DAY_PROFILE || sends.n >= CAP_DAY_ALL) { log('Not emailed (daily limit reached): '); return; }
     log('');
-    try { const r = await sendEmail(p.email, buildPing(items, { unsub: unsubUrl(p) })); if (r.ok) { sent++; p.sentN++; sends.n++; } } catch (e) { /* keep going */ }
+    try { const r = await sendEmail(p.email, buildPing(items, { unsub: unsubUrl(p), manage: manageUrl(p) })); if (r.ok) { sent++; p.sentN++; sends.n++; } } catch (e) { /* keep going */ }
   };
 
   for (const p of profiles) {
@@ -268,7 +268,17 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
     const newIds = new Set(items.filter(i => i.kind === 'new').map(i => i.c.ntsb));
     const one = items.filter(i => !(i.kind === 'watch' && newIds.has(i.c.ntsb)));
     if (one.length) { await send(p, one); dirty = true; }
-    if (dirty) await B.set('user/' + p.code, p);
+    if (dirty) {
+      // v0.51: write onto a fresh read, so a sign-in, settings change or delete made while this check ran isn't undone.
+      // The check owns only the watch state, the ping log and the daily send count.
+      const cur = await B.get('user/' + p.code).catch(() => null);
+      if (cur) {
+        const mine = new Map((p.watches || []).map(w => [w.kind + ':' + w.id, w]));
+        cur.watches = (cur.watches || []).map(w => { const m = mine.get(w.kind + ':' + w.id); return m ? { ...w, fps: m.fps, checked: m.checked, latest: m.latest } : w; });
+        cur.log = p.log; cur.sentDay = p.sentDay; cur.sentN = p.sentN;
+        await B.set('user/' + p.code, cur);
+      }
+    }
   }
 
   if (sent) await B.set('sends', sends);

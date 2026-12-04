@@ -1,49 +1,58 @@
 // Tracking Piston GA Accidents: the page's server calls.
 //
-//   GET  ?op=feed                     accident list (this year and last, from 01-Jan-2026) + last check status
-//   POST ?op=profile-new              new alert profile -> {code, ...}
-//   GET  ?op=profile&code=XXXX-XXXX-XXXX
-//   POST ?op=profile&code=…           save rules / email / watches (server keeps each watch's history)
-//   POST ?op=test&code=…              send a test ping
-//   GET  ?op=subscribers              count of email subscribers only, no addresses (Open Counts page, v0.37)
-//   GET  ?op=tail&q=N12345           NTSB cases for one N-number (for adding a watch)
-//   GET  ?op=case&n=WPR27FA039        one NTSB case (watch list status)
-//   POST ?op=confirm-again&code=…   send the confirm-your-email link again
-//   GET  ?op=confirm&code=…&t=…      the link in that email: confirms the address (HTML page)
-//   GET  ?op=unsub&code=…&t=…        one-click stop from any ping email (HTML page)
-//   POST ?op=refresh                  run the check now (at most once every 10 minutes)
-//   POST ?op=prelim-add&code=…        add a manual prelim entry (owner's profile only, v0.16)
-//   POST ?op=prelim-del&code=…        remove a prelim entry (owner's profile only)
-//   POST ?op=signup   {email}         one-step setup (v0.50): new profile with the address + confirm link; if the
-//                                     address already has a confirmed profile, emails its code link instead
-//   POST ?op=recover  {email}         "Forgot my code?": emails the code(s) of every profile with that confirmed
-//                                     address (v0.48). Same answer whether or not one exists.
+// v0.51 (Wayne, 03-Dec-2026): the account is the email address. No codes on screen.
+//   Sign-in: POST ?op=signin {email} emails a 6-digit code and a link; POST ?op=verify trades either one (or the
+//   "Manage my pings" token in every ping email) for a session that stays until Sign out. Verifying also confirms the
+//   address, so pings start then. A new address gets an account on its first sign-in request; the answer is the same
+//   whether or not the address was known.
+//   Each profile keeps its old 12-character code as an internal id (user/<id>); it is never shown.
 //
-// An alert profile is keyed by a 12-character code, like Day's Flight Schedule's sync code: anyone
-// with the code can see and change that profile. Good enough for one user now; a public version
-// would add a sign-in (see README).
+//   GET  ?op=feed                     accident list + last check status
+//   GET  ?op=subscribers              subscriber count and setup funnel (numbers only; Open Counts page)
+//   GET  ?op=tail&q=N12345 · ?op=case&n=…   NTSB lookups for the watch list
+//   POST ?op=refresh                  run the check now (at most once every 10 minutes)
+//   POST ?op=signin  {email}          send the sign-in email
+//   POST ?op=verify  {email, otp} | {id, lt} | {id, mt}  -> {session, profile}
+//   POST ?op=migrate {code}           a browser still holding a pre-v0.51 code gets a session (until 01-Feb-2027)
+//   GET  ?op=unsub&code=…&t=… · ?op=confirm&code=…&t=…   links in emails already sent (HTML page)
+//   With header X-Session: <id>.<token>:
+//   GET/POST ?op=profile   POST ?op=test   POST ?op=signout   POST ?op=delete   POST ?op=prelim-add / prelim-del (admin)
+//
+// Storage: user/<id> profile · sess/<id> session hashes · emails {sha256(email): id} · counts (daily funnel) ·
+// schema (2 = v0.51 accounts) · backup-v1 (profiles as they were before the v0.51 migration) · codemap {old code: id}
 
-import { blobs, json, page, apiUrl, unsubUrl, casesForTail, caseByNumber, slimCase, tailKey, sendEmail, emailReady, APP_URL, sinceNow, fmtDate } from '../lib/common.mjs';
+import { blobs, json, page, apiUrl, unsubUrl, manageUrl, casesForTail, caseByNumber, slimCase, tailKey, sendEmail, emailReady, APP_URL, sinceNow, fmtDate } from '../lib/common.mjs';
 import { runPoll } from '../lib/poll-core.mjs';
 import { buildPing } from '../lib/ping-email.mjs';
 import { prelimId, stateCode } from '../lib/faa-prelim.mjs';
 import { family } from '../lib/common.mjs';
 
-// Profiles allowed to add or remove prelim entries, by SHA-256 of the profile code (so the code itself isn't in
-// the repo). Wayne's profile 286D-…, 25-Nov-2026.
-const OWNER_HASHES = new Set(['175f01d0fdeb7d79cd20beba07e1d44e75e3d82500d2110a9691f99cb83d30a1']);
-const isOwner = async code => OWNER_HASHES.has([...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)))].map(b => b.toString(16).padStart(2, '0')).join(''));
+const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const norm = e => String(e || '').trim().toLowerCase();
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/;
+// admin (prelim entries) and left out of the funnel counts: Wayne's address, by hash
+const OWNER_EMAILS = new Set(['8d985e3be5d7073a1b5cbd5c35329e30b3e529ea57038e6c4396f85e9b6a0db1']);
+let ownerCache = new Map();
+const ownerOf = async email => { const e = norm(email); if (!ownerCache.has(e)) ownerCache.set(e, OWNER_EMAILS.has(await sha(e))); return ownerCache.get(e); };
+const isOwner = p => !!(p && p._owner);
 
 const ALPH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}$/;
 const rnd = (n, a = ALPH) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return [...b].map(x => a[x % a.length]).join(''); };
-const newCode = () => `${rnd(4)}-${rnd(4)}-${rnd(4)}`;
+const TOK = 'abcdefghijkmnpqrstuvwxyz23456789';
+const newId = () => `${rnd(4)}-${rnd(4)}-${rnd(4)}`;
+const otp6 = () => { const b = new Uint32Array(1); crypto.getRandomValues(b); return String(b[0] % 1e6).padStart(6, '0'); };
+const SIGNIN_MIN = 30;           // the code and link last 30 minutes
+const SIGNIN_TRIES = 5;          // wrong codes before it must be sent again
+const SIGNIN_GAP_S = 60;         // one sign-in email per address a minute
+const SIGNIN_DAY = 40;           // sign-in emails a day in all (Resend free plan: 100 a day, pings capped at 90)
+const MIGRATE_UNTIL = '2027-02-01';
 
-const pub = p => ({
-  code: p.code, email: p.email || '', emailOn: !!p.emailOn, emailReady: emailReady(),
-  emailVerified: p.emailVerified !== false, confirmSentAt: p.confirmSentAt || null,
-  rules: p.rules, log: (p.log || []).slice(0, 30),
+const pub = (p, extra = {}) => ({
+  email: p.email || '', emailOn: !!p.emailOn, emailReady: emailReady(), owner: isOwner(p),
+  rules: p.rules, log: (p.log || []).slice(0, 30), created: p.created || null,
   watches: (p.watches || []).map(w => ({ kind: w.kind, id: w.id, tail: w.tail, label: w.label || '', added: w.added, checked: w.checked || null, latest: w.latest || null })),
+  ...extra,
 });
 
 function cleanRules(r) {
@@ -71,14 +80,75 @@ function mergeWatches(oldW, inW) {
   }).filter(Boolean);
 }
 
-async function sendConfirmEmail(p) {
-  p.etoken = rnd(24, 'abcdefghijkmnpqrstuvwxyz23456789');
-  p.confirmSentAt = new Date().toISOString();
-  return sendEmail(p.email, {
-    title: 'Confirm your email for Tracking Piston GA Accidents',
-    body: `Someone (hopefully you) asked for accident pings from Tracking Piston GA Accidents to go to this address.\n\nConfirm with this link:\n${apiUrl({ op: 'confirm', code: p.code, t: p.etoken })}\n\nIf it wasn't you, ignore this email and nothing more will be sent.`,
-  });
+// ---- daily funnel counts (numbers only; Wayne's own address left out) ----
+async function count(B, what, email) {
+  if (await ownerOf(email)) return;
+  const c = (await B.get('counts')) || { d: {} };
+  const day = new Date().toISOString().slice(0, 10);
+  c.d[day] = c.d[day] || { new: 0, confirmed: 0, back: 0 };
+  c.d[day][what] = (c.d[day][what] || 0) + 1;
+  const keep = Object.keys(c.d).sort().slice(-400);
+  c.d = Object.fromEntries(keep.map(k => [k, c.d[k]]));
+  await B.set('counts', c);
 }
+
+// ---- v0.51 migration: codes -> email accounts (runs once) ----
+async function migrate(B) {
+  if ((await B.get('schema')) === 2) return;
+  const ids = (await B.get('users')) || [];
+  const all = (await Promise.all(ids.map(id => B.get('user/' + id).catch(() => null)))).filter(Boolean);
+  await B.set('backup-v1', { at: new Date().toISOString(), users: ids, profiles: all });
+  const groups = new Map();
+  for (const p of all) {
+    if (!p.email || p.emailVerified === false) continue;   // never confirmed: could never ping
+    const e = norm(p.email);
+    if (!groups.has(e)) groups.set(e, []);
+    groups.get(e).push(p);
+  }
+  const index = {}, codemap = {}, keep = [];
+  for (const [e, ps] of groups) {
+    ps.sort((a, b) => (b.watches || []).length - (a.watches || []).length || String(a.created || '').localeCompare(String(b.created || '')));
+    const m = ps[0];
+    const seen = new Set((m.watches || []).map(w => w.kind + ':' + w.id));
+    for (const o of ps.slice(1)) {
+      for (const w of o.watches || []) { const k = w.kind + ':' + w.id; if (!seen.has(k)) { seen.add(k); (m.watches = m.watches || []).push(w); } }
+      m.log = [...(m.log || []), ...(o.log || [])].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 60);
+    }
+    m.emailVerified = true;
+    m.etoken = m.etoken || rnd(24, TOK);
+    m.mtoken = m.mtoken || rnd(24, TOK);
+    await B.set('user/' + m.code, m);
+    index[await sha(e)] = m.code;
+    ps.forEach(o => { codemap[o.code] = m.code; });
+    keep.push(m.code);
+  }
+  for (const p of all) if (!keep.includes(p.code)) await B.del('user/' + p.code);
+  await B.set('emails', index);
+  await B.set('codemap', codemap);
+  await B.set('users', keep);
+  await B.set('schema', 2);
+}
+
+async function newSession(B, id) {
+  const tok = rnd(32, TOK);
+  const s = (await B.get('sess/' + id)) || { h: [] };
+  s.h = [{ h: await sha(tok), at: new Date().toISOString() }, ...(s.h || [])].slice(0, 20);   // up to 20 devices
+  await B.set('sess/' + id, s);
+  return `${id}.${tok}`;
+}
+async function fromSession(B, req) {
+  const v = String(req.headers.get('x-session') || '');
+  const m = /^([A-Z0-9-]{14})\.([a-z0-9]{32})$/.exec(v);
+  if (!m || !CODE_RE.test(m[1])) return null;
+  const s = await B.get('sess/' + m[1]);
+  const h = await sha(m[2]);
+  if (!s || !(s.h || []).some(x => x.h === h)) return null;
+  const p = await B.get('user/' + m[1]);
+  if (!p) return null;
+  p._owner = await ownerOf(p.email);
+  return { p, id: m[1], h };
+}
+const save = (B, p) => { const { _owner, ...q } = p; return B.set('user/' + q.code, q); };
 
 export default async (req, context) => {
   const url = new URL(req.url);
@@ -87,6 +157,8 @@ export default async (req, context) => {
   if (!B.ok) return json(503, { error: 'Storage unavailable' });
 
   try {
+    await migrate(B);
+
     if (op === 'feed') {
       const [state, status] = await Promise.all([B.get('cases'), B.get('status')]);
       const cases = Object.values((state && state.cases) || {}).map(({ fp, ...c }) => c)
@@ -97,24 +169,28 @@ export default async (req, context) => {
         { 'Cache-Control': 'public, max-age=60' });
     }
 
-    // v0.37 (27-Nov-2026): public count of email subscribers for the Control Panel's Open Counts page.
-    // Only a number leaves the server, never an address. A subscriber = a distinct, confirmed address with
-    // email pings on and at least one thing that can ping (a rule or a watch). Wayne's own address counts.
+    // Open Counts page: subscribers (distinct confirmed addresses with pings on and something that can ping) and the
+    // setup funnel — accounts, plus daily new sign-ups / confirmed / returning sign-ins. Numbers only.
     if (op === 'subscribers') {
-      const codes = (await B.get('users')) || [];
-      const profiles = await Promise.all(codes.map(c => B.get('user/' + c).catch(() => null)));
+      const ids = (await B.get('users')) || [];
+      const profiles = await Promise.all(ids.map(c => B.get('user/' + c).catch(() => null)));
       const addrs = new Set();
-      // v0.50 (Wayne, 03-Dec-2026): setup funnel, numbers only — profiles made, with an address entered, confirmed
-      const funnel = { profiles: 0, withEmail: 0, confirmed: 0 };
-      for (const p of profiles) { if (!p) continue; funnel.profiles++; if (p.email) { funnel.withEmail++; if (p.emailVerified !== false) funnel.confirmed++; } }
+      let accounts = 0;
       for (const p of profiles) {
-        if (!p || !p.email || !p.emailOn || p.emailVerified === false) continue;
+        if (!p || !p.email || p.emailVerified === false) continue;
+        if (await ownerOf(p.email)) continue;
+        accounts++;
         const r = p.rules || {};
-        if (!(r.fatal || r.newOn || (p.watches || []).length)) continue;
-        addrs.add(String(p.email).trim().toLowerCase());
+        if (!p.emailOn || !(r.fatal || r.newOn || (p.watches || []).length)) continue;
+        addrs.add(norm(p.email));
       }
-      return json(200, { subscribers: addrs.size, funnel, asOf: new Date().toISOString() },
-        { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });   // v0.41: always current (Open Counts reads it on every visit)
+      const c = (await B.get('counts')) || { d: {} };
+      const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+      const last30 = { new: 0, confirmed: 0, back: 0 };
+      for (const [d, v] of Object.entries(c.d)) if (d >= since) for (const k in last30) last30[k] += v[k] || 0;
+      // `subscribers` leaves out Wayne's own address from v0.51
+      return json(200, { subscribers: addrs.size, funnel: { accounts, last30, countedFrom: Object.keys(c.d).sort()[0] || null }, asOf: new Date().toISOString() },
+        { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
     }
 
     if (op === 'tail') {
@@ -140,80 +216,131 @@ export default async (req, context) => {
       return json(200, { status: await runPoll(context, { gapBudgetMs: 3000 }) });   // page calls get ~10 s
     }
 
-    if (op === 'profile-new' && req.method === 'POST') {
-      const p = { code: newCode(), email: '', emailOn: false,
-        rules: cleanRules({ fatal: true, newOn: false, sev: ['Fatal', 'Serious'] }), watches: [], log: [], created: new Date().toISOString() };
-      await B.set('user/' + p.code, p);
-      const users = (await B.get('users')) || [];
-      users.push(p.code);
-      await B.set('users', users);
+    // ---- sign-in ----
+    if (op === 'signin' && req.method === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      const raw = String(body.email || '').trim(), e = norm(raw);
+      if (!EMAIL_RE.test(e)) return json(400, { error: 'That isn\'t an email address' });
+      const eh = await sha(e);
+      const day = new Date().toISOString().slice(0, 10);
+      const rl = (await B.get('signin-limits')) || {};
+      if (rl.day !== day) { rl.day = day; rl.n = 0; rl.last = {}; }
+      if (rl.last[eh] && Date.now() - rl.last[eh] < SIGNIN_GAP_S * 1e3) return json(429, { error: 'We just sent one. Check your inbox (and spam), or wait a minute to send another.' });
+      if (rl.n >= SIGNIN_DAY) return json(429, { error: 'Too many sign-in emails today. Try again tomorrow.' });
+      rl.last[eh] = Date.now(); rl.n++;
+      await B.set('signin-limits', rl);
+      const index = (await B.get('emails')) || {};
+      let p = index[eh] ? await B.get('user/' + index[eh]) : null;
+      if (!p) {
+        p = { code: newId(), email: raw, emailOn: true, emailVerified: false,
+          rules: cleanRules({ fatal: true, newOn: false, sev: ['Fatal', 'Serious'] }), watches: [], log: [], created: new Date().toISOString() };
+        index[eh] = p.code;
+        const ids = (await B.get('users')) || [];
+        ids.push(p.code);
+        await B.set('users', ids);
+        await B.set('emails', index);
+        await count(B, 'new', e);
+      }
+      const code = otp6(), lt = rnd(24, TOK);
+      p.signin = { oh: await sha(code), lh: await sha(lt), exp: Date.now() + SIGNIN_MIN * 60e3, tries: 0 };
+      await save(B, p);
+      const link = `${APP_URL}#s=${p.code}.${lt}`;
+      const r = await sendEmail(p.email, {
+        title: `${code} is your sign-in code for Tracking Piston GA Accidents`,
+        body: `Your sign-in code: ${code}\n\nType it into the app, or tap this link to sign in on the device where you open it:\n${link}\n\nBoth work for ${SIGNIN_MIN} minutes. Signing in also starts your pings to this address.\n\nIf you didn't ask for this, ignore this email; nothing changes.`,
+      });
+      if (!r.ok) return json(502, { error: 'The email didn\'t go out: ' + (r.why || 'HTTP ' + r.status) });
+      return json(200, { ok: true, minutes: SIGNIN_MIN });
+    }
+
+    if (op === 'verify' && req.method === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      let p = null, ok = false;
+      if (body.email != null) {
+        const index = (await B.get('emails')) || {};
+        const id = index[await sha(norm(body.email))];
+        p = id ? await B.get('user/' + id) : null;
+        const s = p && p.signin;
+        if (!s || Date.now() > s.exp || s.tries >= SIGNIN_TRIES) return json(400, { error: 'That code has expired. Send a new one.' });
+        if (s.oh === await sha(String(body.otp || '').replace(/\D/g, ''))) ok = true;
+        else { s.tries++; await save(B, p); return json(400, { error: s.tries >= SIGNIN_TRIES ? 'Too many wrong codes. Send a new one.' : 'That code isn\'t right. Check the newest email.' }); }
+      } else {
+        const id = String(body.id || '').toUpperCase();
+        p = CODE_RE.test(id) ? await B.get('user/' + id) : null;
+        if (p && body.lt && p.signin && Date.now() <= p.signin.exp && p.signin.lh === await sha(String(body.lt))) ok = true;
+        else if (p && body.mt && p.mtoken && body.mt === p.mtoken && p.emailVerified !== false) ok = true;
+        if (!ok) return json(400, { error: 'That link has expired or was replaced by a newer one. Enter your email to get a new one.' });
+      }
+      const first = p.emailVerified === false;
+      if (first) { p.emailVerified = true; p.emailOn = true; }
+      delete p.signin;
+      p.etoken = p.etoken || rnd(24, TOK);
+      p.mtoken = p.mtoken || rnd(24, TOK);
+      await save(B, p);
+      await count(B, first ? 'confirmed' : 'back', p.email);
+      p._owner = await ownerOf(p.email);
+      return json(200, pub(p, { session: await newSession(B, p.code), first }));
+    }
+
+    if (op === 'migrate' && req.method === 'POST') {
+      if (new Date().toISOString().slice(0, 10) >= MIGRATE_UNTIL) return json(410, { error: 'Codes are no longer used. Enter your email.' });
+      const body = await req.json().catch(() => ({}));
+      const old = String(body.code || '').toUpperCase();
+      const map = (await B.get('codemap')) || {};
+      const id = CODE_RE.test(old) ? map[old] : null;
+      const p = id ? await B.get('user/' + id) : null;
+      if (!p) return json(404, { error: 'No account for that code' });
+      p._owner = await ownerOf(p.email);
+      return json(200, pub(p, { session: await newSession(B, p.code) }));
+    }
+
+    // links in emails sent before v0.51 (GET, answered with a small page)
+    if (op === 'confirm' || op === 'unsub') {
+      const c = String(url.searchParams.get('code') || '').toUpperCase(), t = String(url.searchParams.get('t') || '');
+      const map = (await B.get('codemap')) || {};
+      const id = CODE_RE.test(c) ? (map[c] || c) : null;
+      const q = id ? await B.get('user/' + id) : null;
+      if (!q || !q.etoken || t !== q.etoken) return page('Link not valid', 'This link has expired or was replaced by a newer one. Open the app and use the Pings section.');
+      if (op === 'confirm') return page('Already confirmed', 'Sign in with your email in the Pings section of the app to manage your pings.');
+      q.emailOn = false; await B.set('user/' + id, q);
+      return page('Emails stopped', 'This address will not get any more pings. You can turn them back on in the Pings section of the app.', manageUrl(q));
+    }
+
+    // ---- signed in ----
+    const S = await fromSession(B, req);
+    if (!S) return json(401, { error: 'Signed out' });
+    const p = S.p;
+
+    if (op === 'profile' && req.method === 'GET') return json(200, pub(p));
+
+    if (op === 'profile' && req.method === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      if ('rules' in body) p.rules = cleanRules(body.rules);
+      if ('emailOn' in body) p.emailOn = !!body.emailOn;
+      if ('watches' in body) p.watches = mergeWatches(p.watches, body.watches);
+      await save(B, p);
       return json(200, pub(p));
     }
 
-    // v0.48 (Wayne, 03-Dec-2026): "Forgot my code?". Emails the codes of every profile whose CONFIRMED address
-    // matches (the confirm link proved the address is theirs), each with a one-tap link that restores it.
-    // The answer is the same whether or not a profile exists, so this can't be used to test addresses.
-    // Limits: one request per address every 2 minutes; 20 recovery emails a day in all (Resend free plan: 100 a day).
-    if ((op === 'recover' || op === 'signup') && req.method === 'POST') {
-      const body = await req.json().catch(() => ({}));
-      const raw = String(body.email || '').trim(), e = raw.toLowerCase();
-      if (!/^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/.test(e)) return json(400, { error: 'That isn\'t an email address' });
-      const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(e)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
-      const day = new Date().toISOString().slice(0, 10);
-      const rl = (await B.get('recover')) || {};
-      if (rl.day !== day) { rl.day = day; rl.n = 0; rl.last = {}; }
-      if (rl.last[h] && Date.now() - rl.last[h] < 120e3) return json(429, { error: 'Asked less than 2 minutes ago. Check your inbox (and spam).' });
-      if (rl.n >= 40) return json(429, { error: 'Too many requests today. Try again tomorrow.' });
-      rl.last[h] = Date.now();
-      const codes = (await B.get('users')) || [];
-      const mine = (await Promise.all(codes.map(c => B.get('user/' + c).catch(() => null))))
-        .filter(q => q && q.email && q.emailVerified !== false && String(q.email).trim().toLowerCase() === e);
-      let out = { ok: true };
-      if (mine.length) {
-        rl.n++;
-        const list = mine.map(q => `${q.code}${(q.watches || []).length ? ` (${q.watches.length} watch${q.watches.length > 1 ? 'es' : ''})` : ''}\nOpen it on this device: ${APP_URL}?code=${q.code}`).join('\n\n');
-        await sendEmail(mine[0].email, {
-          title: `Your ping code${mine.length > 1 ? 's' : ''} for Tracking Piston GA Accidents`,
-          body: `Someone (hopefully you) asked for the ping code${mine.length > 1 ? 's' : ''} for this address.\n\n${list}\n\nTap the link on each phone or computer you use, or type the code into "use an existing code" in Pings (section 1). Keep the code private: anyone with it can change your pings.\n\nIf you didn't ask, ignore this email; nothing has changed.`,
-        });
-        if (op === 'signup') out = { ok: true, existing: true };
-      } else if (op === 'signup') {
-        // new profile with the address; pings start when the confirm link is clicked
-        rl.n++;
-        const p = { code: newCode(), email: raw, emailOn: true, emailVerified: false,
-          rules: cleanRules({ fatal: true, newOn: false, sev: ['Fatal', 'Serious'] }), watches: [], log: [], created: new Date().toISOString(), via: 'signup' };
-        const confirm = await sendConfirmEmail(p);
-        await B.set('user/' + p.code, p);
-        const users = (await B.get('users')) || [];
-        users.push(p.code);
-        await B.set('users', users);
-        out = { ...pub(p), confirm };
-      }
-      await B.set('recover', rl);
-      return json(200, out);
+    if (op === 'signout' && req.method === 'POST') {
+      const s = (await B.get('sess/' + S.id)) || { h: [] };
+      s.h = (s.h || []).filter(x => x.h !== S.h);
+      await B.set('sess/' + S.id, s);
+      return json(200, { ok: true });
     }
 
-    // links from emails (GET, answered with a small page)
-    if (op === 'confirm' || op === 'unsub') {
-      const c = String(url.searchParams.get('code') || '').toUpperCase(), t = String(url.searchParams.get('t') || '');
-      const q = CODE_RE.test(c) ? await B.get('user/' + c) : null;
-      if (!q || !q.etoken || t !== q.etoken) return page('Link not valid', 'This link has expired or was replaced by a newer one. Open the app and use the Pings section.');
-      if (op === 'confirm') { q.emailVerified = true; q.emailOn = true; await B.set('user/' + c, q);
-        return page('Email confirmed', `Pings for this alert profile will go to ${q.email.replace(/</g, '')}. Tap below to open your pings on this device.`, `${APP_URL}?code=${c}`); }
-      q.emailOn = false; await B.set('user/' + c, q);
-      return page('Emails stopped', 'This alert profile will not send any more emails. You can turn them back on in the Pings section of the app.');
+    if (op === 'delete' && req.method === 'POST') {
+      const index = (await B.get('emails')) || {};
+      delete index[await sha(norm(p.email))];
+      await B.set('emails', index);
+      await B.set('users', ((await B.get('users')) || []).filter(x => x !== p.code));
+      await B.del('user/' + p.code);
+      await B.del('sess/' + p.code);
+      return json(200, { ok: true });
     }
-
-    const code = String(url.searchParams.get('code') || '').toUpperCase();
-    if (!CODE_RE.test(code)) return json(400, { error: 'Bad profile code' });
-    const p = await B.get('user/' + code);
-    if (!p) return json(404, { error: 'No profile with that code' });
-
-    const owner = await isOwner(code);
-    if (op === 'profile' && req.method === 'GET') return json(200, { ...pub(p), owner });
 
     if ((op === 'prelim-add' || op === 'prelim-del') && req.method === 'POST') {
-      if (!owner) return json(403, { error: 'Only the admin can change prelim entries' });
+      if (!isOwner(p)) return json(403, { error: 'Only the admin can change prelim entries' });
       const body = await req.json().catch(() => ({}));
       const state = (await B.get('cases')) || { cases: {} };
       state.prelims = state.prelims || {};
@@ -238,40 +365,14 @@ export default async (req, context) => {
       return json(200, { ok: true });
     }
 
-    if (op === 'profile' && req.method === 'POST') {
-      const body = await req.json().catch(() => ({}));
-      if ('rules' in body) p.rules = cleanRules(body.rules);
-      if ('emailOn' in body) p.emailOn = !!body.emailOn;
-      let sendConfirm = false;
-      if ('email' in body) {
-        const e = /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,}$/.test(String(body.email || '').trim()) ? String(body.email).trim() : '';
-        // v0.11: a new address must be confirmed by clicking a link before any ping goes to it
-        if (e.toLowerCase() !== String(p.email || '').toLowerCase()) { p.email = e; p.emailVerified = false; p.etoken = ''; sendConfirm = !!e; }
-      }
-      if ('watches' in body) p.watches = mergeWatches(p.watches, body.watches);
-      let confirm = null;
-      if (sendConfirm) confirm = await sendConfirmEmail(p);
-      await B.set('user/' + code, p);
-      return json(200, { ...pub(p), owner, confirm });
-    }
-
-    if (op === 'confirm-again' && req.method === 'POST') {
-      if (!p.email) return json(400, { error: 'No email address saved' });
-      if (p.confirmSentAt && Date.now() - Date.parse(p.confirmSentAt) < 60e3) return json(429, { error: 'Sent less than a minute ago' });
-      const r = await sendConfirmEmail(p);
-      await B.set('user/' + code, p);
-      return json(r.ok ? 200 : 502, { ...pub(p), owner, confirm: r });
-    }
-
     if (op === 'test' && req.method === 'POST') {
-      if (p.emailVerified === false) return json(409, { ok: false, why: 'Confirm your address first: click the link in the email sent to ' + p.email + '.' });
       // v0.40: the test ping is a real-looking ping for the newest fatal accident in the list
       const st = await B.get('cases');
       const c = Object.values((st && st.cases) || {}).filter(x => x.fatal > 0 && (!x.type || /accident/i.test(x.type))).sort((a, b) => b.date.localeCompare(a.date))[0];
-      const r = await sendEmail(p.email, c ? buildPing([{ kind: 'new', c }], { unsub: unsubUrl(p), test: true }) : {
+      const r = await sendEmail(p.email, c ? buildPing([{ kind: 'new', c }], { unsub: unsubUrl(p), manage: manageUrl(p), test: true }) : {
         title: 'Test ping from Tracking Piston GA Accidents',
         body: 'If you can read this, pings for this alert profile reach you by email.',
-        click: APP_URL, unsub: unsubUrl(p),
+        click: APP_URL, unsub: unsubUrl(p), manage: manageUrl(p),
       });
       return json(r.ok ? 200 : 502, r);
     }

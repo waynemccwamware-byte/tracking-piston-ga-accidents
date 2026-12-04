@@ -427,7 +427,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.50</span>
+    <span class="ver mono">v0.51</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -462,29 +462,27 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
     <section class="step ping-sec" id="secPings">
       <h2><span class="num">1</span> Pings <span class="sub">an email when it matters</span></h2>
       <div class="sample" id="samplePing" hidden></div>
+      <!-- v0.51 (Wayne, 03-Dec-2026): your email address is the account. Sign in with a 6-digit code or the emailed link; no codes to keep. -->
       <div id="noProfile">
-        <p class="note">Get an email for every fatal piston accident in the US as NTSB or the FAA posts it. Afterwards you can add other accidents and a watch list.</p>
-        <div class="ctls">
-          <input type="email" id="suEmail" placeholder="you@example.com" autocomplete="email" style="width:240px" aria-label="Your email address">
-          <button class="btn primary" id="suGo" type="button">Ping me</button>
-        </div>
-        <p class="note" id="suMsg" style="margin:4px 0 0"></p>
-        <p class="note" style="margin:8px 0 0">Already set up? <a href="#" id="forgotLink">Get my pings by email</a> · <a href="#" id="codeLink">enter a code</a></p>
-        <div class="ctls" id="codeRow" hidden style="margin-top:4px">
-          <input type="text" class="mono" id="codeIn" placeholder="XXXX-XXXX-XXXX" style="width:170px" aria-label="Profile code">
-          <button class="btn sm" id="useCode" type="button">Use</button>
-        </div>
-        <div id="forgotBox" hidden>
-          <p class="note" style="margin:4px 0">Enter the email address your pings go to, and we'll email you a one-tap link that opens them on this device.</p>
+        <div id="siStep1">
+          <p class="note">Get an email for every fatal piston accident in the US as NTSB or the FAA posts it. Afterwards you can add other accidents and a watch list. Already getting pings? Enter the same address to sign in.</p>
           <div class="ctls">
-            <input type="email" id="forgotEmail" placeholder="you@example.com" autocomplete="email" style="width:240px" aria-label="Email address">
-            <button class="btn sm" id="forgotSend" type="button">Email me the link</button>
+            <input type="email" id="siEmail" placeholder="you@example.com" autocomplete="email" style="width:240px" aria-label="Your email address">
+            <button class="btn primary" id="siGo" type="button">Ping me</button>
           </div>
-          <p class="note" id="forgotMsg" style="margin:4px 0 0"></p>
         </div>
+        <div id="siStep2" hidden>
+          <p class="note">We emailed a 6-digit code to <b id="siTo"></b>. Type it here, or tap the link in that email.</p>
+          <div class="ctls">
+            <input type="text" id="siOtp" class="mono" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" style="width:110px;letter-spacing:.12em" aria-label="6-digit code">
+            <button class="btn primary" id="siVerify" type="button">Sign in</button>
+          </div>
+          <p class="note" style="margin:6px 0 0"><a href="#" id="siResend">Send a new code</a> · <a href="#" id="siBack">use a different address</a></p>
+        </div>
+        <p class="note" id="siMsg" style="margin:4px 0 0"></p>
       </div>
       <div id="hasProfile" hidden>
-        <p class="note">Profile code <span class="code" id="codeOut"></span> · <a href="#" id="forget">use a different code</a> · <a href="#" id="forgot2">get my pings by email</a></p>
+        <p class="note">Signed in as <b id="meEmail"></b> · <a href="#" id="signOut">sign out</a></p>
         <div class="grid2">
           <div class="box">
             <h3>Ping me</h3>
@@ -506,18 +504,18 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
           </div>
           <div class="box">
             <h3>Send pings to</h3>
-            <label class="ck"><input type="checkbox" id="pEmail"> <span><b>Email</b></span></label>
-            <input type="email" id="emailIn" placeholder="you@example.com" style="width:100%">
-            <p class="note" id="emailStatus"></p>
+            <p style="margin:2px 0 6px;font-size:14px" id="meEmail2"></p>
+            <label class="ck"><input type="checkbox" id="pEmail"> <span>Send pings (untick to pause them)</span></label>
             <p class="note" id="emailNote"></p>
           </div>
         </div>
         <div class="ctls" style="margin-top:10px">
-          <button class="btn primary" id="save" type="button">Save</button>
           <button class="btn" id="test" type="button">Send a test ping</button>
+          <span class="note" style="margin:0">Changes save as you make them.</span>
         </div>
         <div class="msg" id="msg"></div>
-        <details style="margin-top:8px"><summary class="note" style="cursor:pointer">Recent pings for this profile</summary><ul class="log" id="log"></ul></details>
+        <details style="margin-top:8px"><summary class="note" style="cursor:pointer">Recent pings</summary><ul class="log" id="log"></ul></details>
+        <p class="note" style="margin:8px 0 0"><a href="#" id="delAcct" style="color:var(--text-muted)">Delete my account and address</a></p>
       </div>
     </section>
 
@@ -630,17 +628,16 @@ const OTHER = 'Other types (homebuilts, Maule, Pitts…)';
 // v0.17: State filter dropped (Wayne, 25-Nov-2026)
 const keepFilters = () => LS.set('tpga-filters2', JSON.stringify({ sev: st.sev, fams: st.fams }));
 const famOf = c => c.fam || OTHER;
-let P = null;   // ping profile (the server calls it an alert profile)
-// v0.38: pings are on when this device has a profile with a confirmed email turned on
-const pingsOn = () => !!(P && P.email && P.emailOn && P.emailVerified !== false);
-const NUDGE = `<div class="wnudge">Watching on this device. <a href="#secPings">Add your email in Pings</a> to get an email when it changes.</div>`;
+let P = null;   // the signed-in account (v0.51: the account is the email address)
+// v0.38: pings are on when signed in with pings not paused
+const pingsOn = () => !!(P && P.email && P.emailOn);
+const NUDGE = `<div class="wnudge">Watching on this device. <a href="#secPings">Enter your email in Pings</a> to get an email when it changes.</div>`;
 const maskEmail = e => { const [u, d] = String(e || '').split('@'); return d ? `${u.slice(0, 1)}…@${d}` : ''; };
 // The amber strip says what you'd get, or what you're getting (Wayne, 27-Nov-2026)
 function drawStrip() {
   let txt, go;
   if (!P) { txt = 'Get an email when a fatal piston accident is posted'; go = 'Set up pings →'; }
-  else if (!P.email || !P.emailOn) { txt = 'Your pings have no email address yet'; go = 'Add email →'; }
-  else if (P.emailVerified === false) { txt = `Confirm ${maskEmail(P.email)} to start your pings: check your email for the link`; go = 'Pings →'; }
+  else if (!P.emailOn) { txt = `Pings to ${maskEmail(P.email)} are paused`; go = 'Pings →'; }
   else {
     const n = (P.watches || []).length, what = [P.rules && P.rules.fatal !== false ? 'every fatal accident' : '', P.rules && P.rules.newOn ? 'other matches' : '', n ? `${n} watch${n === 1 ? '' : 'es'}` : ''].filter(Boolean);
     txt = `Pinging ${maskEmail(P.email)}: ${what.join(' + ') || 'nothing selected yet'}`; go = 'Change →';
@@ -969,7 +966,7 @@ const listPick = makePicker({ btn: 'famBtn', panel: 'famPanel', sum: 'famSum', g
   counts: true, anyLabel: 'All types', note: 'grey numbers: accidents in this list', emptyFoot: 'All types shown.',
   after: () => { st.shown = 5; keepFilters(); render(); } });
 const rulePick = makePicker({ btn: 'rFamBtn', panel: 'rFamPanel', sum: 'rFamSum', get: () => (P ? P.rules.fams : []), set: v => { if (P) P.rules.fams = v; },
-  counts: false, anyLabel: 'Any type', note: 'press Save to keep them', emptyFoot: 'Any type pings.', after: () => {} });
+  counts: false, anyLabel: 'Any type', note: 'saved as you pick', emptyFoot: 'Any type pings.', after: () => { if (P) saveProfile(); } });
 $('q').oninput = e => { st.q = e.target.value; st.shown = 5; render(); };
 $('moreBtn').onclick = () => { st.shown += 20; render(); };   // v0.38: 5 at first, then 20 more a tap
 $('list').addEventListener('click', async e => {
@@ -981,7 +978,7 @@ $('list').addEventListener('click', async e => {
   const b = e.target.closest('.watch-btn'); if (!b) return;
   if (b.dataset.pldel) {
     if (!P || !P.owner || !confirm('Remove this prelim entry?')) return;
-    const r = await fetch(API + '?op=prelim-del&code=' + encodeURIComponent(P.code), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.pldel }) });
+    const r = await authed('prelim-del', { id: b.dataset.pldel });
     if (r.ok) loadFeed(true); else alert('Not removed: ' + ((await r.json().catch(() => ({}))).error || r.status));
     return;
   }
@@ -1010,28 +1007,18 @@ function showProfile() {
   if (!P) $('plAdd').hidden = true;
   drawWatches();
   if (!P) return;
-  $('codeOut').textContent = P.code;
+  $('meEmail').textContent = P.email; $('meEmail2').textContent = P.email;
   $('plAdd').hidden = !P.owner;
-  $('emailNote').innerHTML = (P.emailReady ? 'Pings arrive as plain emails. Tick Email, enter your address and Save; we email you a link to confirm it, and every ping has a one-click stop link.' : 'Email sending is still being set up on the server: your address is saved, and pings start once it is ready.')
-    + ' <span class="priv">Your address is stored only with your alert profile and used only to send your pings. GeezerGeek Pilot never shares or sells it, and you can delete it any time by clearing the box and saving.</span>';
+  $('emailNote').innerHTML = (P.emailReady ? 'Every ping has a one-click stop link and a Manage my pings link that signs you in.' : 'Email sending is still being set up on the server; pings start once it is ready.')
+    + ' <span class="priv">Your address is stored only with your account and used only to send your pings and sign-in codes. GeezerGeek Pilot never shares or sells it; Delete my account (below) removes it.</span>';
   $('rFatal').checked = P.rules.fatal !== false; $('rNew').checked = !!P.rules.newOn;
-  [...$('rSev').querySelectorAll('input')].forEach(i => { i.checked = P.rules.sev.includes(i.value); });
-  $('pEmail').checked = !!P.emailOn; $('emailIn').value = P.email || '';
-  $('emailStatus').innerHTML = !P.email ? ''
-    : P.emailVerified ? `<span style="color:var(--teal)">✓ ${esc(P.email)} is confirmed.</span>`
-    : `<span style="color:var(--amber)">Waiting for you to confirm ${esc(P.email)}: click the link in the email we sent${P.confirmSentAt ? ' ' + dmyT(P.confirmSentAt) : ''}. No pings go out until then.</span> <button class="btn sm" type="button" id="confirmAgain">Send the link again</button>`;
-  if ($('confirmAgain')) $('confirmAgain').onclick = async () => {
-    const r = await fetch(API + '?op=confirm-again&code=' + encodeURIComponent(P.code), { method: 'POST' });
-    const d = await r.json().catch(() => ({}));
-    if (r.ok) { P = d; showProfile(); flash('Confirm link sent to ' + P.email + '.'); } else flash('Not sent: ' + ((d.confirm && d.confirm.why) || d.error || 'HTTP ' + r.status), true);
-  };
+  [...$('rSev').querySelectorAll('input')].forEach(i => { i.checked = (P.rules.sev || []).includes(i.value); });
+  $('pEmail').checked = !!P.emailOn;
   drawChips();
   $('log').innerHTML = (P.log || []).map(l => `<li>${dmyT(l.at)} · ${esc(l.text)}</li>`).join('') || '<li>None yet.</li>';
   render();
 }
 function drawChips() { rulePick.summary(); rulePick.draw(); }
-// v0.17: typing an email address ticks the Email box (Wayne, 25-Nov-2026)
-$('emailIn').addEventListener('input', () => { if (/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test($('emailIn').value.trim())) $('pEmail').checked = true; });
 
 // ------------------------------------------------------------ watch list
 // The list lives on this device (v0.3), so watching needs no profile: you follow it here, passively.
@@ -1132,69 +1119,80 @@ async function mergeWithProfile() {
   drawWatches(); render();
 }
 
-async function loadProfile(code) {
-  const r = await fetch(API + '?op=profile&code=' + encodeURIComponent(code));
-  if (!r.ok) { const er = new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status); er.status = r.status; throw er; }
-  P = await r.json(); LS.set('tpga-code', P.code); showProfile(); await mergeWithProfile();
+// ---- v0.51 sign-in: email -> 6-digit code or link -> session kept on this device until Sign out ----
+const SESS = 'tpga-session';
+async function authed(op, body) {
+  const ses = LS.get(SESS);
+  const r = await fetch(API + '?op=' + op, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', 'X-Session': ses || '' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) { LS.set(SESS, null); P = null; showProfile(); }
+  if (!r.ok) { const e = new Error(d.error || d.why || 'HTTP ' + r.status); e.status = r.status; throw e; }
+  return d;
+}
+async function signedIn(d, note) {
+  LS.set(SESS, d.session); LS.set('tpga-code', null);
+  const { session, first, ...rest } = d; P = rest;
+  siReset(); showProfile(); await mergeWithProfile();
+  flash(note || (first ? `You're set: pings go to ${P.email}. Add more below if you like.` : `Signed in as ${P.email}.`));
 }
 async function saveProfile(part, quiet) {
   const body = part || {
     rules: { ...P.rules, fatal: $('rFatal').checked, newOn: $('rNew').checked,
              sev: [...$('rSev').querySelectorAll('input:checked')].map(i => i.value) },
-    emailOn: $('pEmail').checked, email: $('emailIn').value.trim(),
+    emailOn: $('pEmail').checked,
   };
-  try {
-    const r = await fetch(API + '?op=profile&code=' + encodeURIComponent(P.code), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error || r.status);
-    P = d; showProfile();
-    if (d.confirm) flash(d.confirm.ok ? `Saved. We emailed a confirm link to ${P.email}; pings start once you click it.` : 'Saved, but the confirm email was not sent: ' + (d.confirm.why || 'HTTP ' + d.confirm.status), !d.confirm.ok);
-    else if (!quiet) flash('Saved.');
-  } catch (e) { flash('Couldn\'t save: ' + e.message, true); }
+  try { P = await authed('profile', body); showProfile(); if (!quiet) flash('Saved.'); }
+  catch (e) { if (e.status !== 401) flash('Couldn\'t save: ' + e.message, true); }
 }
-// v0.50 (Wayne, 03-Dec-2026): one step — email + Ping me makes the profile and sends the confirm link.
-// The email is the way back in (Get my pings by email); the code is rarely needed.
-$('suGo').onclick = async () => {
-  const em = $('suEmail').value.trim(), m = $('suMsg');
-  if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(em)) { m.style.color = 'var(--amber)'; m.textContent = 'That doesn\'t look like an email address.'; return; }
-  $('suGo').disabled = true;
+// changes save as they're made (v0.51; no Save button)
+['rFatal', 'rNew', 'pEmail'].forEach(id => $(id).addEventListener('change', () => saveProfile()));
+$('rSev').addEventListener('change', () => saveProfile());
+
+const siMsg = (t, bad) => { const m = $('siMsg'); m.style.color = bad ? 'var(--amber)' : 'var(--teal)'; m.textContent = t || ''; };
+function siReset() { $('siStep1').hidden = false; $('siStep2').hidden = true; $('siOtp').value = ''; siMsg(''); }
+async function sendCode() {
+  const em = $('siEmail').value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(em)) { siMsg('That doesn\'t look like an email address.', true); return; }
+  $('siGo').disabled = true; siMsg('Sending…');
   try {
-    const r = await fetch(API + '?op=signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: em }) });
+    const r = await fetch(API + '?op=signin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: em }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
-    if (d.existing) { m.style.color = 'var(--teal)'; m.textContent = `${em} already has pings. We emailed you a link that opens them on this device.`; }
-    else {
-      P = d; LS.set('tpga-code', P.code); showProfile(); await mergeWithProfile();
-      flash(d.confirm && d.confirm.ok ? `Almost done: click the confirm link we just emailed to ${em}. Pings start once you do.` : 'Saved, but the confirm email was not sent: ' + ((d.confirm && d.confirm.why) || 'unknown error'), !(d.confirm && d.confirm.ok));
-    }
-  } catch (e) { m.style.color = 'var(--amber)'; m.textContent = 'Not set up: ' + e.message; }
-  $('suGo').disabled = false;
-};
-$('suEmail').onkeydown = e => { if (e.key === 'Enter') $('suGo').click(); };
-$('codeLink').onclick = e => { e.preventDefault(); const r = $('codeRow'); r.hidden = !r.hidden; if (!r.hidden) $('codeIn').focus(); };
-$('useCode').onclick = async () => {
-  try { await loadProfile($('codeIn').value.trim().toUpperCase()); } catch (e) { alert('No profile found: ' + e.message); }
-};
-// v0.48 (Wayne, 03-Dec-2026): "Forgot your code?" emails it to the confirmed address on the profile
-$('forgotLink').onclick = e => { e.preventDefault(); const b = $('forgotBox'); b.hidden = !b.hidden; if (!b.hidden) $('forgotEmail').focus(); };
-$('forgotSend').onclick = async () => {
-  const em = $('forgotEmail').value.trim(), m = $('forgotMsg');
-  if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(em)) { m.style.color = 'var(--amber)'; m.textContent = 'That doesn\'t look like an email address.'; return; }
-  $('forgotSend').disabled = true;
+    LS.set('tpga-email', em);
+    $('siTo').textContent = em; $('siStep1').hidden = true; $('siStep2').hidden = false; siMsg('');
+    $('siOtp').focus();
+  } catch (e) { siMsg(e.message, true); }
+  $('siGo').disabled = false;
+}
+$('siGo').onclick = sendCode;
+$('siEmail').onkeydown = e => { if (e.key === 'Enter') sendCode(); };
+$('siResend').onclick = e => { e.preventDefault(); sendCode().then(() => { if (!$('siStep2').hidden && !$('siMsg').textContent) siMsg('New code sent; use the newest email.'); }); };
+$('siBack').onclick = e => { e.preventDefault(); siReset(); $('siEmail').focus(); };
+async function verifyOtp() {
+  const otp = $('siOtp').value.replace(/\D/g, '');
+  if (otp.length !== 6) { siMsg('The code has 6 digits.', true); return; }
+  $('siVerify').disabled = true;
   try {
-    const r = await fetch(API + '?op=recover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: em }) });
+    const r = await fetch(API + '?op=verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('siTo').textContent, otp }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
-    m.style.color = 'var(--teal)';
-    m.textContent = `If ${em} has confirmed pings, the link is on the way. Check your inbox (and spam) in a minute or two.`;
-  } catch (e) { m.style.color = 'var(--amber)'; m.textContent = 'Not sent: ' + e.message; }
-  $('forgotSend').disabled = false;
+    await signedIn(d);
+  } catch (e) { siMsg(e.message, true); }
+  $('siVerify').disabled = false;
+}
+$('siVerify').onclick = verifyOtp;
+$('siOtp').oninput = () => { if ($('siOtp').value.replace(/\D/g, '').length === 6) verifyOtp(); };   // a pasted or autofilled code signs in by itself
+$('signOut').onclick = async e => {
+  e.preventDefault();
+  try { await authed('signout', {}); } catch (err) { /* signed out here anyway */ }
+  LS.set(SESS, null); P = null; siReset(); showProfile(); render();
 };
-// v0.49: reachable with a profile loaded too (an accidental "Set up my pings" hid the Forgot link, 03-Dec-2026)
-$('forgot2').onclick = e => { e.preventDefault(); P = null; LS.set('tpga-code', null); showProfile(); render();
-  $('forgotBox').hidden = false; $('forgotBox').scrollIntoView({ block: 'center' }); $('forgotEmail').focus(); };
-$('forget').onclick = e => { e.preventDefault(); P = null; LS.set('tpga-code', null); showProfile(); render(); };
-$('save').onclick = () => saveProfile();
+$('delAcct').onclick = async e => {
+  e.preventDefault();
+  if (!confirm(`Delete your account? Pings to ${P.email} stop, and the address, settings and server copy of your watch list are removed. The watch list stays on this device.`)) return;
+  try { await authed('delete', {}); LS.set(SESS, null); P = null; siReset(); showProfile(); render(); siMsg('Account deleted.'); }
+  catch (err) { flash('Not deleted: ' + err.message, true); }
+};
 $('plSave').onclick = async () => {
   const body = { reg: tailKey($('plReg').value), date: $('plDate').value, make: $('plMake').value, model: $('plModel').value,
     city: $('plCity').value, st: $('plSt').value, fatal: $('plFatal').checked, url: $('plUrl').value.trim() };
@@ -1202,9 +1200,7 @@ $('plSave').onclick = async () => {
   if (!body.date || !body.st || !body.make) { alert('N-number, date, make and state are needed.'); return; }
   $('plSave').disabled = true;
   try {
-    const r = await fetch(API + '?op=prelim-add&code=' + encodeURIComponent(P.code), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || r.status);
+    await authed('prelim-add', body);
     ['plReg', 'plDate', 'plMake', 'plModel', 'plCity', 'plUrl'].forEach(i => { $(i).value = ''; }); $('plFatal').checked = false;
     await loadFeed(true);
   } catch (e) { alert('Not added: ' + e.message); }
@@ -1212,24 +1208,39 @@ $('plSave').onclick = async () => {
 };
 $('test').onclick = async () => {
   $('test').disabled = true;
-  await saveProfile(null, true);   // v0.10: save what's on screen first, so the test goes to the address shown
-  try { const r = await fetch(API + '?op=test&code=' + encodeURIComponent(P.code), { method: 'POST' }); { const d = await r.json().catch(() => ({})); flash(r.ok ? 'Test email sent to ' + (P.email || '') + '. It should arrive within a minute.' : 'Not sent: ' + (d.why || 'HTTP ' + r.status), !r.ok); } }
-  catch (e) { flash('Test failed: ' + e.message, true); }
+  try { await authed('test', {}); flash('Test email sent to ' + P.email + '. It should arrive within a minute.'); }
+  catch (e) { flash('Not sent: ' + e.message, true); }
   $('test').disabled = false;
 };
 
-
-// v0.48: a ?code= link (from the "Forgot your code?" email) restores that profile on this device, then leaves the
-// address bar. The saved code is forgotten only when the server says the profile doesn't exist (404); before v0.48
-// any failure (network blip, server hiccup) wiped it, which is how a code could get lost.
-const linkCode = (new URLSearchParams(location.search).get('code') || '').trim().toUpperCase();
-if (linkCode) { try { const u = new URL(location.href); u.searchParams.delete('code'); history.replaceState(null, '', u); } catch (e) {} }
-const saved = linkCode || LS.get('tpga-code');
-if (saved) loadProfile(saved).then(() => { if (linkCode) flash('Ping profile restored on this device.'); }).catch(e => {
-  if (linkCode) { alert('That code link didn\'t work: ' + e.message); const prev = LS.get('tpga-code'); if (prev && prev !== linkCode) { loadProfile(prev).catch(() => showProfile()); return; } }
-  else if (e.status === 404 || e.status === 400) LS.set('tpga-code', null);
+// ---- start: a sign-in link (#s=), a Manage my pings link (#m=), a saved session, or a pre-v0.51 code ----
+(async () => {
+  const h = /^#([sm])=([A-Z0-9-]{14})\.([a-z0-9]{10,64})$/.exec(location.hash);
+  const oldCode = (new URLSearchParams(location.search).get('code') || LS.get('tpga-code') || '').trim().toUpperCase();
+  if (h || new URLSearchParams(location.search).has('code')) { try { const u = new URL(location.href); u.hash = h ? 'secPings' : u.hash; u.searchParams.delete('code'); history.replaceState(null, '', u); } catch (e) {} }
+  if (h) {
+    try {
+      const r = await fetch(API + '?op=verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: h[2], [h[1] === 's' ? 'lt' : 'mt']: h[3] }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+      await signedIn(d); $('secPings').scrollIntoView({ block: 'start' }); return;
+    } catch (e) { if (!LS.get(SESS)) { showProfile(); siMsg(e.message, true); return; } }
+  }
+  if (LS.get(SESS)) {
+    try { P = await authed('profile'); showProfile(); await mergeWithProfile(); return; }
+    catch (e) { if (e.status !== 401) { showProfile(); siMsg('Couldn\'t reach the server just now; your sign-in is kept. Reload to try again.', true); return; } }
+  }
+  if (oldCode) {   // pre-v0.51: trade the old profile code for a session once (until 01-Feb-2027)
+    try {
+      const r = await fetch(API + '?op=migrate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: oldCode }) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { await signedIn(d, `Signed in as ${d.email}. Pings now use your email address; no code needed any more.`); return; }
+      if (r.status === 404 || r.status === 410) LS.set('tpga-code', null);
+    } catch (e) { /* try again next visit */ }
+  }
+  const lastEmail = LS.get('tpga-email'); if (lastEmail) $('siEmail').value = lastEmail;
   showProfile();
-}); else showProfile();
+})();
 WL.forEach(checkWatch);
 loadFeed();
 })();

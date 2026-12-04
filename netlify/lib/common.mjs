@@ -52,6 +52,11 @@ export function blobs(context) {
       });
       if (!r.ok) throw new Error(`Blobs PUT ${key}: HTTP ${r.status}`);
     },
+    async del(key) {   // v0.51
+      if (!ok) throw new Error('Blobs context unavailable');
+      const r = await fetch(url(ctx.edgeURL, key), { method: 'DELETE', headers: { authorization: `Bearer ${ctx.token}` } });
+      if (!r.ok && r.status !== 404) throw new Error(`Blobs DELETE ${key}: HTTP ${r.status}`);
+    },
   };
 }
 
@@ -240,17 +245,20 @@ export const emailReady = () => !!env('RESEND_API_KEY');
 // Sending caps (v0.11): Resend's free plan allows 100 emails a day, so stay under it with room for confirm emails.
 export const CAP_DAY_ALL = 90, CAP_DAY_PROFILE = 12;
 export const apiUrl = q => APP_URL + '.netlify/functions/api?' + new URLSearchParams(q).toString();
+// v0.51: "Manage my pings" link in every ping email. The token sits after # so it never reaches a server log;
+// the page trades it for a sign-in on that device (api.mjs op=verify).
+export const manageUrl = p => p.mtoken ? `${APP_URL}#m=${p.code}.${p.mtoken}` : APP_URL + '#secPings';
 export const unsubUrl = p => p.etoken ? apiUrl({ op: 'unsub', code: p.code, t: p.etoken }) : '';
 export const page = (title, msg, link = APP_URL) => new Response(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
 <style>body{margin:0;padding:40px 16px;background:#10141a;color:#e7e4dc;font:15px/1.5 -apple-system,system-ui,sans-serif}main{max-width:520px;margin:0 auto}h1{font-size:19px}a{color:#f5a623}</style></head>
 <body><main><h1>${title}</h1><p>${msg}</p><p><a href="${link}">Open Tracking Piston GA Accidents</a></p></main></body></html>`, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 // v0.40: a ping passes its own full `text` and `html` (ping-email.mjs); other emails pass `body` and get the footer added
-export async function sendEmail(to, { title, body, click = '', unsub = '', text: fullText = '', html = '' }) {
+export async function sendEmail(to, { title, body, click = '', unsub = '', manage = '', text: fullText = '', html = '' }) {
   const key = env('RESEND_API_KEY');
   if (!key) return { ok: false, status: 0, why: 'Email sending is not set up on the server yet (RESEND_API_KEY).' };
   if (!/^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,}$/.test(to || '')) return { ok: false, status: 0, why: 'No valid email address in the profile.' };
   const text = fullText || String(body || '') + (click ? `\n\nOpen in the app: ${click}` : '') +
-    `\n\n--\nTracking Piston GA Accidents (GeezerGeek Pilot). Change these emails in Pings (section 1) of ${APP_URL}` +
+    `\n\n--\nTracking Piston GA Accidents (GeezerGeek Pilot). ${manage ? 'Manage my pings: ' + manage : APP_URL}` +
     (unsub ? `\nStop all emails with one click: ${unsub}` : '');
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
