@@ -170,3 +170,10 @@ browser the link opened in is signed in too. Works across devices (ask on the Ma
 Sign-in email: subject "Sign in to Tracking Piston GA Accidents", the link first, the 6-digit code on one line at the
 bottom. Waiting page: "Check your email … and tap the link", with a small "enter the code instead" that opens the code
 box. The code stays as the fallback for when the asking page is gone by the time the link is tapped.
+
+## One set of severity boxes (v0.56, 04-Dec-2026)
+
+"Ping me for new accidents (piston fixed-wing, US) that are: Fatal · Serious · Minor · No injuries", the type picker,
+then "Plus any change on my watch list". The "Every fatal accident" line and the "Other new accidents that match"
+master box are gone. The page shows Fatal ticked when the stored rule has `fatal` on (older accounts) and saves
+`{fatal:false, newOn: sev.length > 0, sev}`, which pings the same accidents (prelims included) through `matchesRules`.

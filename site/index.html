@@ -432,7 +432,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.55</span>
+    <span class="ver mono">v0.56</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -491,19 +491,17 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
         <p class="note" style="margin:0 0 4px">Pinging <b id="meEmail"></b> · <a href="#" id="signOut">sign out</a></p>
         <div class="pm">
           <label class="ck"><input type="checkbox" id="pEmail"> <span><b>Pings on</b> (untick to pause)</span></label>
-          <label class="ck"><input type="checkbox" id="rFatal" checked> <span>Every fatal accident (piston fixed-wing, US)</span></label>
-          <label class="ck"><input type="checkbox" checked disabled> <span>Changes on my watch list</span></label>
-          <label class="ck"><input type="checkbox" id="rNew"> <span>Other new accidents that match:</span></label>
-          <div id="rNewBox" style="margin-left:24px">
-            <div class="chips" id="rSev">
-              <label class="ck"><input type="checkbox" value="Fatal" checked> Fatal</label>
-              <label class="ck"><input type="checkbox" value="Serious" checked> Serious</label>
-              <label class="ck"><input type="checkbox" value="Minor"> Minor</label>
-              <label class="ck"><input type="checkbox" value="None"> No injuries</label>
-            </div>
-            <button type="button" class="pick-btn" id="rFamBtn" aria-expanded="false"><span class="pv" id="rFamSum">Any type</span><span class="caret">▾</span></button>
-            <div id="rFamPanel" hidden></div>
+          <!-- v0.56 (Wayne, 04-Dec-2026): one set of boxes; no "Other new accidents" master box, no separate "Every fatal" line -->
+          <p class="note" style="margin:6px 0 2px">Ping me for new accidents (piston fixed-wing, US) that are:</p>
+          <div class="chips" id="rSev" style="margin-left:2px">
+            <label class="ck"><input type="checkbox" value="Fatal"> Fatal</label>
+            <label class="ck"><input type="checkbox" value="Serious"> Serious</label>
+            <label class="ck"><input type="checkbox" value="Minor"> Minor</label>
+            <label class="ck"><input type="checkbox" value="None"> No injuries</label>
           </div>
+          <button type="button" class="pick-btn" id="rFamBtn" aria-expanded="false"><span class="pv" id="rFamSum">Any type</span><span class="caret">▾</span></button>
+          <div id="rFamPanel" hidden></div>
+          <label class="ck" style="margin-top:6px"><input type="checkbox" checked disabled> <span>Plus any change on my watch list</span></label>
         </div>
         <div class="ctls" style="margin-top:8px">
           <button class="btn sm" id="test" type="button">Send a test ping</button>
@@ -627,6 +625,9 @@ const famOf = c => c.fam || OTHER;
 let P = null;   // the signed-in account (v0.51: the account is the email address)
 // v0.38: pings are on when signed in with pings not paused
 const pingsOn = () => !!(P && P.email && P.emailOn);
+// v0.56: which severities ping. The server's older "every fatal" flag counts as Fatal ticked; newOn with no
+// severities listed means all four. Saving writes fatal:false + newOn/sev, which pings the same accidents.
+const sevOn = r => { r = r || {}; const o = new Set(r.newOn ? ((r.sev || []).length ? r.sev : ['Fatal', 'Serious', 'Minor', 'None']) : []); if (r.fatal !== false) o.add('Fatal'); return o; };
 const NUDGE = `<div class="wnudge">Watching on this device. <a href="#secPings">Enter your email in Pings</a> to get an email when it changes.</div>`;
 const maskEmail = e => { const [u, d] = String(e || '').split('@'); return d ? `${u.slice(0, 1)}…@${d}` : ''; };
 // The amber strip says what you'd get, or what you're getting (Wayne, 27-Nov-2026)
@@ -635,7 +636,8 @@ function drawStrip() {
   if (!P) { txt = 'Get an email when a fatal piston accident is posted'; go = 'Set up pings →'; }
   else if (!P.emailOn) { txt = `Pings to ${maskEmail(P.email)} are paused`; go = 'Pings →'; }
   else {
-    const n = (P.watches || []).length, what = [P.rules && P.rules.fatal !== false ? 'every fatal accident' : '', P.rules && P.rules.newOn ? 'other matches' : '', n ? `${n} watch${n === 1 ? '' : 'es'}` : ''].filter(Boolean);
+    const sv = [...sevOn(P.rules)].map(x => ({ Fatal: 'fatal', Serious: 'serious', Minor: 'minor', None: 'no-injury' })[x]);
+    const n = (P.watches || []).length, what = [sv.length ? (sv.length === 4 ? 'all' : sv.join(', ')) + ' accidents' : '', n ? `${n} watch${n === 1 ? '' : 'es'}` : ''].filter(Boolean);
     txt = `Pinging ${maskEmail(P.email)}: ${what.join(' + ') || 'nothing selected yet'}`; go = 'Change →';
   }
   $('pingStripTxt').textContent = txt; $('pingStripGo').textContent = go;
@@ -1007,8 +1009,8 @@ function showProfile() {
   $('plAdd').hidden = !P.owner;
   $('emailNote').textContent = (P.emailReady ? 'Each ping has a stop link and a Manage my pings link. ' : 'Email sending is still being set up; pings start once it is ready. ')
     + 'Your address is used only for your pings and sign-in codes, never shared or sold.';
-  $('rFatal').checked = P.rules.fatal !== false; $('rNew').checked = !!P.rules.newOn;
-  [...$('rSev').querySelectorAll('input')].forEach(i => { i.checked = (P.rules.sev || []).includes(i.value); });
+  const shown = sevOn(P.rules);
+  [...$('rSev').querySelectorAll('input')].forEach(i => { i.checked = shown.has(i.value); });
   $('pEmail').checked = !!P.emailOn;
   drawChips();
   $('log').innerHTML = (P.log || []).map(l => `<li>${dmyT(l.at)} · ${esc(l.text)}</li>`).join('') || '<li>None yet.</li>';
@@ -1133,15 +1135,15 @@ async function signedIn(d, note) {
 }
 async function saveProfile(part, quiet) {
   const body = part || {
-    rules: { ...P.rules, fatal: $('rFatal').checked, newOn: $('rNew').checked,
-             sev: [...$('rSev').querySelectorAll('input:checked')].map(i => i.value) },
+    rules: (() => { const sev = [...$('rSev').querySelectorAll('input:checked')].map(i => i.value);
+                    return { ...P.rules, fatal: false, newOn: sev.length > 0, sev }; })(),
     emailOn: $('pEmail').checked,
   };
   try { P = await authed('profile', body); showProfile(); if (!quiet) flash('Saved.'); }
   catch (e) { if (e.status !== 401) flash('Couldn\'t save: ' + e.message, true); }
 }
 // changes save as they're made (v0.51; no Save button)
-['rFatal', 'rNew', 'pEmail'].forEach(id => $(id).addEventListener('change', () => saveProfile()));
+['pEmail'].forEach(id => $(id).addEventListener('change', () => saveProfile()));
 $('rSev').addEventListener('change', () => saveProfile());
 
 const siMsg = (t, bad) => { const m = $('siMsg'); m.style.color = bad ? 'var(--amber)' : 'var(--teal)'; m.textContent = t || ''; };
