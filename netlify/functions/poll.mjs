@@ -3,8 +3,9 @@
 // v0.29: wakes every 5 minutes but does a full check only when an hour has passed since the last one, or while
 // earlier months are still being filled in (then each wake-up fills the next ~10 s worth). So a fill-in finishes in
 // minutes, and otherwise it's the same hourly check as before. NTSB data changes at most a few times a day; hourly
-// keeps a fatal ping within about an hour of NTSB posting the case. Run on demand in Netlify: Functions > poll > Run now.
-import { runPoll } from '../lib/poll-core.mjs';
+// keeps a fatal ping within about an hour of NTSB posting the case. v0.68: between hourly checks it also runs the
+// daily full check (every open case re-read, ~03:00 Pacific) and finishes one a page started. Run on demand in Netlify: Functions > poll > Run now.
+import { runPoll, sweepStep } from '../lib/poll-core.mjs';
 import { blobs, sinceNow } from '../lib/common.mjs';
 
 export default async (req, context) => {
@@ -15,7 +16,19 @@ export default async (req, context) => {
     const cov = state ? (state.coveredFrom || ((state.backfillTo || state.backfillDone) ? '2026-10-01' : '')) : '';
     const filling = !!(cov && cov > sinceNow());
     const due = !status || !status.lastRun || Date.now() - Date.parse(status.lastRun) >= 55 * 60e3;
-    if (!filling && !due) return;
+    if (!filling && !due) {
+      // v0.68: the full check (sweepStep): daily from ~03:00 Pacific, and any run a page left part done, ~20 s a wake-up
+      const sw = (await B.get('sweep')) || {};
+      const hr = +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }).format(new Date());
+      const dueDaily = hr >= 3 && hr < 6 && (!sw.doneAt || Date.now() - Date.parse(sw.doneAt) > 20 * 3600e3);
+      if (!(sw.ids && sw.ids.length) && !dueDaily) return;
+      const t0 = Date.now();
+      while (Date.now() - t0 < 18e3) {
+        const r = await sweepStep(context, { start: dueDaily, minGapMs: 20 * 3600e3 });
+        if (r.done || r.busy) break;
+      }
+      return;
+    }
     // v0.30 lock: Netlify's scheduler stops waiting after ~15 s and invokes again (seen 26-Nov-2026: three
     // overlapping runs 15 s apart). A second run while one is under way would repeat its work and could
     // repeat a ping, so it stands down. The lock expires by itself after 2 minutes.

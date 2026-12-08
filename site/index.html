@@ -466,7 +466,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.67</span>
+    <span class="ver mono">v0.68</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -613,7 +613,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
 
     <section class="step" id="secHow">
       <h2><span class="num">4</span> How this works</h2>
-      <p class="note"><b>Source.</b> The NTSB Public API (developer.ntsb.gov), the same database behind NTSB CAROL. A server check runs every hour and keeps US piston fixed-wing cases with an event date in this year or last (from 01-Jan-2026 on; the list started at 01-Oct-2026 and was filled back to 01-Jan-2026 on 26-Nov-2026, without pings). "Piston" means NTSB lists an airplane with a reciprocating engine. New NTSB records often have no engine or category yet; those count as piston unless the make or model is a known turbine, jet or helicopter (Boeing, Robinson, Caravan, King Air and the like), so the odd turbine can slip in until NTSB fills in the engine.</p>
+      <p class="note"><b>Source.</b> The NTSB Public API (developer.ntsb.gov), the same database behind NTSB CAROL. A server check runs every hour for new cases (and pings), and a full check re-reads every open case with NTSB daily at about 03:00 Pacific and whenever someone taps Check NTSB now (at most once every 30 minutes). The list keeps US piston fixed-wing cases with an event date in this year or last (from 01-Jan-2026 on; the list started at 01-Oct-2026 and was filled back to 01-Jan-2026 on 26-Nov-2026, without pings). "Piston" means NTSB lists an airplane with a reciprocating engine. New NTSB records often have no engine or category yet; those count as piston unless the make or model is a known turbine, jet or helicopter (Boeing, Robinson, Caravan, King Air and the like), so the odd turbine can slip in until NTSB fills in the engine.</p>
       <p class="note"><b>Timing.</b> NTSB usually lists a case several days after the accident. For example, an SR22T accident on 21-Nov-2026 (N462DL) wasn't in NTSB's data yet on 25-Nov-2026, but the FAA's preliminary notice for it was entered on 23-Nov-2026.</p>
       <p class="note"><b>Prelim entries.</b> The same hourly check reads the FAA's <a href="https://www.faa.gov/data_research/accident_incident/preliminary_data" target="_blank" rel="noopener">Preliminary Accident and Incident Notices</a> (notices entered in the last 10 business days, usually a day or two after the event) and keeps US accidents that look like piston airplanes (incidents left out). Until NTSB lists a case for the same N-number within 3 days of the event date, the accident shows with a <span class="pl" style="margin-left:0">PRELIM</span> badge; then the NTSB case replaces it. The FAA notice gives the N-number, make and model, place, date and whether it was fatal, but not the number killed, injuries or damage, and the FAA says it is preliminary and subject to change. Prelim entries are left out of the key stats and the trend. A fatal prelim entry sends the fatal ping; the NTSB case for it then doesn't ping again as new.</p>
       <p class="note"><b>What a ping means.</b> A new-accident ping comes when NTSB first lists the case, usually a few days after the event. NTSB's first details are preliminary and can change. Watching needs no profile; a watch ping (with a profile) comes when a watched case's status, report date, probable cause, injury counts or closure changes, or when a watched N-number gets a new case.</p>
@@ -1158,23 +1158,40 @@ $('wl').addEventListener('click', async e => {
   LIVE.delete(wkey(WL[+b.dataset.i])); WL.splice(+b.dataset.i, 1);
   await watchesChanged();
 });
-$('wRefresh').onclick = () => WL.forEach(checkWatch);
-// v0.67 (Wayne, 08-Dec-2026): the same button under Recent accidents runs the server's check (new cases, re-reads
-// older open ones) and reloads the list. At most one check every 10 minutes for everyone (api.mjs op=refresh).
-$('lRefresh').onclick = async () => {
-  const b = $('lRefresh'), out = $('lAsOf');
-  b.disabled = true; out.textContent = 'Asking NTSB…';
+// v0.68 (Wayne, 08-Dec-2026): Check NTSB now checks everything, from either place (Watch list, Recent accidents):
+// 1) the server's regular check (new cases, the last 14 days, NTSB's recent changes, watched cases); 2) the full
+// check, every open case in the list re-read with NTSB, piece by piece with progress (at most once per 30 minutes
+// for everyone; inside that it just reloads); 3) the list, key stats and watch cards reloaded.
+let CHECKING = false;
+async function checkEverything() {
+  if (CHECKING) return;
+  CHECKING = true;
+  const btns = [$('wRefresh'), $('lRefresh')], say = t => { $('wAsOf').textContent = t; $('lAsOf').textContent = t; };
+  btns.forEach(b => { b.disabled = true; });
   try {
-    const r = await fetch(API + '?op=refresh', { method: 'POST' });
-    const d = await r.json().catch(() => ({}));
-    if (r.status === 429) out.textContent = `Already checked at ${dmyT(d.status && d.status.lastRun)}; the list is up to date (one check per 10 minutes).`;
-    else if (r.status === 409) out.textContent = 'A check is running now; try again in a minute.';
-    else if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
-    else out.textContent = 'Checked ' + dmyT(new Date().toISOString());
+    say('Checking NTSB for new cases…');
+    await fetch(API + '?op=refresh', { method: 'POST' }).catch(() => null);   // 429/409 (checked lately / running) are fine
+    let d = {};
+    for (let i = 0; ; i++) {
+      const r = await fetch(API + '?op=sweep', { method: 'POST' });
+      d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+      if (d.done) break;
+      if (d.total) say(`Re-reading every open case with NTSB: ${(d.total - d.left).toLocaleString()} of ${d.total.toLocaleString()}…`);
+      if (d.busy) await new Promise(ok => setTimeout(ok, 3000));
+      if (i > 150) throw new Error('taking too long; the server will finish it within the hour');
+    }
     await loadFeed(true);
-  } catch (e) { out.textContent = 'NTSB check failed (' + e.message + ').'; }
-  b.disabled = false;
-};
+    await Promise.all(WL.map(checkWatch));
+    say(d.recent
+      ? `Everything was checked at ${dmyT(d.doneAt)}, under 30 minutes ago; list reloaded.`
+      : `Checked everything ${dmyT(d.doneAt)}: ${d.total.toLocaleString()} open cases re-read, ${d.updated} updated` + (d.failed ? `, ${d.failed} NTSB didn't answer` : '') + '.');
+  } catch (e) { say('NTSB check stopped (' + e.message + ').'); }
+  btns.forEach(b => { b.disabled = false; });
+  CHECKING = false;
+}
+$('wRefresh').onclick = checkEverything;
+$('lRefresh').onclick = checkEverything;
 
 $('wLook').onclick = async () => {
   const t = tailKey($('wTail').value);

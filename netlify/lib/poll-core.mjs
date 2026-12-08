@@ -65,7 +65,7 @@ const describeChange = (o, c) => {
   return bits;
 };
 
-export async function runPoll(context, { silent = false, gapBudgetMs = 4000, recheckMs = 5000 } = {}) {
+export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = {}) {
   const B = blobs(context);
   const started = new Date().toISOString();
   const status = { lastRun: started, ok: false, error: '', counts: {}, note: '' };
@@ -133,32 +133,7 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000, rec
   try { const raw = await casesModified(day(T, -2), T); take(raw, quiet); status.counts.modified = raw.length; }
   catch (e) { errs.push('modified: ' + e.message); }
 
-  // v0.66 (Wayne, 08-Dec-2026): re-check older open cases one by one. After 14 days a case only updated if NTSB's
-  // modified-date query caught the change, and some slipped by: WPR27FA039 (N7217P) stayed "injuries not yet stated"
-  // and 15-Nov in the list after NTSB's preliminary report gave 3 fatal and 16-Nov, so the key stats missed it.
-  // Each run re-reads up to RECHECK_MAX open cases older than the 14-day window, cases with no injuries stated first,
-  // then the ones re-read longest ago (about every 3 days each), inside ~5 s. Quiet: updates the list, no new pings.
-  if (!backfilling) {
-    const RECHECK_MAX = 24, t0 = Date.now();
-    const rk = state.recheck || {};
-    const noInj = c => !c.fatal && !c.serious && !c.minor && !c.highest;
-    const due = Object.values(now).filter(c => !c.closed && c.date < recentFrom)
-      .sort((a, b) => (noInj(b) - noInj(a)) || String(rk[a.ntsb] || '').localeCompare(String(rk[b.ntsb] || '')))
-      .slice(0, RECHECK_MAX);
-    let n = 0, upd = 0;
-    for (let i = 0; i < due.length && Date.now() - t0 < recheckMs; i += 6) {
-      await Promise.all(due.slice(i, i + 6).map(async c => {
-        try {
-          const rc = (await caseByNumber(c.ntsb, 6000))[0];
-          rk[c.ntsb] = started; n++;
-          if (rc) { const before = now[c.ntsb] && now[c.ntsb].fp; take([rc], true); if (now[c.ntsb] && now[c.ntsb].fp !== before) upd++; }
-        } catch (e) { /* try again next run */ }
-      }));
-    }
-    Object.keys(rk).forEach(k => { if (!now[k]) delete rk[k]; });
-    state.recheck = rk;
-    status.counts.recheck = `${n} re-read, ${upd} updated`;
-  }
+  // v0.68: the rolling re-read of older cases (v0.66) moved to sweepStep below (daily, and on Check NTSB now)
 
   // 1b. FAA preliminary notices (the last 10 business days). The first read is quiet, so the notices already
   //     listed when this went live don't all ping at once.
@@ -340,6 +315,54 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000, rec
     : state.coveredFrom > SINCE ? `Filling in earlier accidents: complete back to ${fmtDate(state.coveredFrom)}, going back to ${fmtDate(SINCE)} over the next few minutes.` : '';
   await B.set('status', status);
   return status;
+}
+
+// v0.68 (Wayne, 08-Dec-2026): the full check. Re-reads EVERY open case in the list with NTSB, one by one, because the
+// hourly check only sees cases from the last 14 days and NTSB's modified-date list, and that missed WPR27FA039
+// (N7217P: still "injuries not yet stated" and 15-Nov after NTSB's preliminary gave 3 fatal and 16-Nov).
+// A run is spread over many short calls (a page call gets ~10 s): blob "sweep" = {startedAt, ids (left), total,
+// updated, failed, doneAt}. Started by Check NTSB now (at most once every 30 minutes for everyone) and daily at
+// ~03:00 Pacific by poll.mjs; poll.mjs also finishes a run a page left part done. Shares the hourly check's lock, so
+// the two never write the list at once. Quiet: updates list rows (and so the key stats), sends no pings.
+export async function sweepStep(context, { budgetMs = 4500, start = false, minGapMs = 30 * 60e3 } = {}) {
+  const B = blobs(context);
+  if (!B.ok) throw new Error('Blobs unavailable');
+  const prog = sw => ({ total: sw.total || 0, left: (sw.ids || []).length, updated: sw.updated || 0, failed: sw.failed || 0, startedAt: sw.startedAt || null, doneAt: sw.doneAt || null });
+  const lock = await B.get('lock');
+  if (lock && lock.at && Date.now() - lock.at < 120e3) return { busy: true, ...prog((await B.get('sweep')) || {}) };
+  await B.set('lock', { at: Date.now() });
+  try {
+    let sw = (await B.get('sweep')) || {};
+    const running = sw.ids && sw.ids.length && Date.now() - Date.parse(sw.startedAt) < 3 * 3600e3;
+    const state = (await B.get('cases')) || { cases: {} };
+    const cases = state.cases || {};
+    if (!running) {
+      if (!start || (sw.doneAt && Date.now() - Date.parse(sw.doneAt) < minGapMs)) return { done: true, recent: true, ...prog(sw) };
+      const ids = Object.values(cases).filter(c => !c.closed).sort((a, b) => b.date.localeCompare(a.date)).map(c => c.ntsb);
+      sw = { startedAt: new Date().toISOString(), ids, total: ids.length, updated: 0, failed: 0, doneAt: null };
+    }
+    const SINCE = sinceFor(today()), t0 = Date.now();
+    let changed = false;
+    while (sw.ids.length && Date.now() - t0 < budgetMs) {
+      const batch = sw.ids.splice(0, 6);
+      await Promise.all(batch.map(async n => {
+        try {
+          const rc = (await caseByNumber(n, 4000))[0];
+          if (!rc || !cases[n]) return;
+          const c = slimCase(rc);
+          if (!c.ntsb || c.date < SINCE || !US(c.country) || (c.mode && !/aviation/i.test(c.mode)) || !isPiston(c)) return;
+          c.fp = fingerprint(c);
+          const o = cases[n];
+          if (o.fp !== c.fp || o.date !== c.date || o.def !== c.def || o.damage !== c.damage) { sw.updated++; changed = true; }
+          cases[n] = c;
+        } catch (e) { sw.failed++; }
+      }));
+    }
+    if (changed) { state.cases = cases; await B.set('cases', state); }
+    if (!sw.ids.length) sw.doneAt = new Date().toISOString();
+    await B.set('sweep', sw);
+    return { done: !sw.ids.length, recent: false, ...prog(sw) };
+  } finally { await B.set('lock', { at: 0 }); }
 }
 
 export { tailKey };
