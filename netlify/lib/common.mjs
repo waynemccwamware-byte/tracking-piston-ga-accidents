@@ -164,11 +164,21 @@ export function slimCase(c, tail) {
     damage: str(dmg.damageLevel),
     cat: str(ac.aircraftCategory),
     engType: str(eng.engineType || ac.engineType),
+    // v0.70: number of engines (NTSB's count, else its engine records), for singles vs twins across every type
+    nEng: typeof ac.numberOfEngines === 'number' && ac.numberOfEngines > 0 ? ac.numberOfEngines : (Array.isArray(ac.engines) ? ac.engines.length : 0),
     amateur: !!ac.aircraftAmateurBuilt,
     far: str(ac.regulationFlightConductedUnder || ac.federalRegulation || ''),
     brand: fam[0] || '', fam: fam[1] || '',
   };
 }
+
+// v0.70 (Wayne, 08-Dec-2026): the key stats and trend count every US piston airplane flying Part 91 (as the list
+// shows), not just GA Accident Stats' types. Twins by NTSB's engine count; with no count, GA Accident Stats' twin
+// families; anything else counts as a single. A case NTSB hasn't given a Part yet counts as Part 91.
+export const TWIN_FAMS = new Set(['Baron 55/58', 'Duchess 76', 'Travel Air 95', '310/320', '335/340', '336/337', '401-421 twins', 'DA42', 'DA62',
+  'PA-23 Apache/Aztec', 'PA-30/39 Twin Comanche', 'PA-31 Navajo', 'PA-34 Seneca', 'PA-44 Seminole']);
+export const isTwin = c => c.nEng ? c.nEng >= 2 : TWIN_FAMS.has(c.fam);
+export const notPart91 = c => /\b(121|125|129|133|135|137)\b/.test(c.far || '');
 
 // What a watcher cares about changing.
 export const fingerprint = c => [c.status, c.profile, c.closed ? 1 : 0, c.reportDate, c.factual, c.docket, c.pc ? c.pc.length : 0, c.fatal, c.serious, c.highest].join('|');

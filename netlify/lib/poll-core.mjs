@@ -11,7 +11,8 @@
 
 import {
   blobs, sinceFor, APP_URL, casesByEventDate, casesModified, caseByNumber, casesForTail, slimCase, isPiston, realTail, fingerprint,
-  sendEmail, unsubUrl, manageUrl, CAP_DAY_ALL, CAP_DAY_PROFILE, caseLine, injuryText, reportPdf, fmtDate, tailKey, family, rowsOf } from './common.mjs';
+  sendEmail, unsubUrl, manageUrl, CAP_DAY_ALL, CAP_DAY_PROFILE, caseLine, injuryText, reportPdf, fmtDate, tailKey, family, rowsOf,
+  isTwin, notPart91, ntsbGet } from './common.mjs';
 import { fetchFaaNotices, FAA_NOT_PISTON, FAA_PAGE, prelimId, probeFaa } from './faa-prelim.mjs';
 import { buildPing } from './ping-email.mjs';
 
@@ -372,7 +373,7 @@ export async function sweepStep(context, { budgetMs = 4500, start = false, minGa
     const cases = state.cases || {};
     if (!running) {
       if (!start || (sw.doneAt && Date.now() - Date.parse(sw.doneAt) < minGapMs)) return { done: true, recent: true, ...prog(sw) };
-      const ids = Object.values(cases).filter(c => !c.closed).sort((a, b) => b.date.localeCompare(a.date)).map(c => c.ntsb);
+      const ids = Object.values(cases).filter(c => !c.closed || c.nEng == null).sort((a, b) => b.date.localeCompare(a.date)).map(c => c.ntsb);
       sw = { startedAt: new Date().toISOString(), ids, total: ids.length, updated: 0, failed: 0, doneAt: null };
     }
     const SINCE = sinceFor(today()), t0 = Date.now();
@@ -402,6 +403,67 @@ export async function sweepStep(context, { budgetMs = 4500, start = false, minGa
     await B.set('sweep', sw);
     return { done: !sw.ids.length, recent: false, ...prog(sw) };
   } finally { await B.set('lock', { at: 0 }); }
+}
+
+// v0.70 (Wayne, 08-Dec-2026): the key stats' 10-year trend, built from the NTSB API with this app's own rules
+// (same piston test, Part 91, US accidents, singles/twins by engine count), so trend and counts always match.
+// Replaces site/data/trend.json (GA Accident Stats' listed types only). Built a month of event dates at a time:
+// blob "trend-build" {next: 'YYYY-MM', to: 'YYYY-12', y: {year: {S, T, A, q:[4 fatal by quarter]}}}; when done,
+// blob "trend" = {source, builtAt, from, last, years: {S: {year: fatal}, T: {...}}, acc: {year: all accidents}, qshare}.
+// Driven by the page (op=trend-step) when no current trend exists, and yearly by poll.mjs (from 01-Feb, for the
+// year just ended). One step at a time (lock "trend-lock").
+export const TREND_FROM = 2008;
+export const trendLastFull = () => { const n = new Date(), y = n.getUTCFullYear(); return n.getUTCMonth() >= 1 ? y - 1 : y - 2; };
+async function monthCases(y, m, ms) {
+  // one month of event dates; US and foreign aviation cases together run a few hundred a month, under the 1,000-case page
+  const mm = String(m).padStart(2, '0'), last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const r = await ntsbGet('https://api.ntsb.gov/public/api/Common/v2/GetCasesByDateRange/', { startDate: `${mm}/01/${y}`, endDate: `${mm}/${last}/${y}`, mode: 'aviation' }, ms);
+  if (r.length >= 1000) throw new Error(`NTSB returned a full page for ${y}-${mm}; the trend needs paging`);
+  return r;
+}
+export async function trendStep(context, { budgetMs = 4000, force = false } = {}) {
+  const B = blobs(context);
+  if (!B.ok) throw new Error('Blobs unavailable');
+  const last = trendLastFull();
+  const cur = await B.get('trend');
+  if (cur && cur.last >= last && !force) return { done: true, last: cur.last, builtAt: cur.builtAt };
+  const lock = await B.get('trend-lock');
+  if (lock && lock.at && Date.now() - lock.at < 60e3) { const b = (await B.get('trend-build')) || {}; return { busy: true, next: b.next || null, last }; }
+  await B.set('trend-lock', { at: Date.now() });
+  try {
+    let b = (await B.get('trend-build')) || null;
+    if (!b || b.to !== `${last}-12` || force && !b.forced) b = { next: `${TREND_FROM}-01`, to: `${last}-12`, y: {}, forced: !!force };
+    const t0 = Date.now();
+    while (b.next <= b.to && Date.now() - t0 < budgetMs) {
+      const [y, m] = b.next.split('-').map(Number);
+      const raw = await monthCases(y, m, 6000);
+      const Y = b.y[y] = b.y[y] || { S: 0, T: 0, A: 0, q: [0, 0, 0, 0] };
+      const seen = new Set();
+      for (const rc of raw) {
+        const c = slimCase(rc);
+        if (!c.ntsb || seen.has(c.ntsb) || !US(c.country) || (c.mode && !/aviation/i.test(c.mode)) || !isPiston(c)) continue;
+        if (c.type && !/accident/i.test(c.type)) continue;
+        if (notPart91(c) || !c.date.startsWith(b.next)) continue;
+        seen.add(c.ntsb);
+        Y.A++;
+        if (c.fatal > 0) { if (isTwin(c)) Y.T++; else Y.S++; Y.q[Math.floor((m - 1) / 3)]++; }
+      }
+      b.next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+    }
+    if (b.next > b.to) {
+      const years = { S: {}, T: {} }, acc = {};
+      for (let y = TREND_FROM; y <= last; y++) { const Y = b.y[y] || { S: 0, T: 0, A: 0 }; years.S[y] = Y.S; years.T[y] = Y.T; acc[y] = Y.A; }
+      const shares = [];
+      for (let y = last - 9; y <= last; y++) { const Y = b.y[y]; const n = Y ? Y.q.reduce((a, v) => a + v, 0) : 0; if (n) shares.push(Y.q.map(v => v / n)); }
+      const qshare = [0, 1, 2, 3].map(q => Math.round(shares.reduce((a, s) => a + s[q], 0) / shares.length * 1e4) / 1e4);
+      const t = { source: 'NTSB Public API (GetCasesByDateRange), this app\'s piston test, US, Part 91, accidents', builtAt: new Date().toISOString(), from: TREND_FROM, last, years, acc, qshare };
+      await B.set('trend', t);
+      await B.del('trend-build');
+      return { done: true, last, builtAt: t.builtAt };
+    }
+    await B.set('trend-build', b);
+    return { done: false, next: b.next, from: `${TREND_FROM}-01`, to: b.to };
+  } finally { await B.set('trend-lock', { at: 0 }); }
 }
 
 export { tailKey };
