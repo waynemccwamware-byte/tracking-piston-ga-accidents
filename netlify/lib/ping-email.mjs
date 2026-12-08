@@ -7,6 +7,7 @@
 //   { kind: 'new',    c }            c = slim NTSB case (common.mjs slimCase)
 //   { kind: 'prelim', pr }           pr = prelim entry (poll-core.mjs prelimFromNotice / manual)
 //   { kind: 'watch',  c, w, what }   w = the watch, what = describeChange() list
+//   { kind: 'upgrade', c, from }     v0.69: NTSB raised the injury level; from = what it said before
 import { APP_URL, fmtDate, injuryText, reportPdf } from './common.mjs';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -28,6 +29,7 @@ function head(it) {
   if (it.kind === 'prelim') return { tag: 'FATAL (prelim)', fatal: true, ac: `${it.pr.make} ${it.pr.model}`, reg: it.pr.reg };
   const c = it.c, ac = `${c.make} ${c.model}`;
   if (it.kind === 'watch') return { tag: 'Watch update', fatal: c.fatal > 0, ac, reg: c.reg };
+  if (it.kind === 'upgrade') return { tag: c.fatal > 0 ? 'Now FATAL' : 'Now ' + cap(injuryText(c)), fatal: c.fatal > 0, ac, reg: c.reg };
   return { tag: c.fatal > 0 ? 'FATAL' : 'New accident', fatal: c.fatal > 0, ac, reg: c.reg };
 }
 
@@ -50,6 +52,7 @@ function rows(it) {
   const c = it.c;
   const inj = injuryText(c);
   const lines = [];
+  if (it.kind === 'upgrade') lines.push(['What changed', `NTSB now gives ${inj}; it first listed the case with ${it.from}`]);
   if (it.kind === 'watch') lines.push(['What changed', cap(it.what.join('; ')) + (it.w.kind === 'tail' ? ` (watching ${it.w.tail})` : '')]);
   lines.push(['Injuries', cap(inj) + (c.damage ? `; ${dmg(c.damage)}` : '')]);
   const ac = [c.fam && c.fam !== c.model ? c.fam : '', c.yb ? 'built ' + c.yb : ''].filter(Boolean).join(', ');
@@ -69,10 +72,11 @@ function rows(it) {
 export function buildPing(items, { unsub = '', manage = '', test = false, settings = [] } = {}) {
   FRAG = manage.includes('#m=') ? manage.slice(manage.indexOf('#m=')) : '';
   const hs = items.map(head);
-  const nF = hs.filter(h => h.fatal && !/^Watch/.test(h.tag)).length, nW = items.filter(i => i.kind === 'watch').length, nN = items.length - nF - nW;
+  const nF = hs.filter(h => h.fatal && !/^Watch/.test(h.tag)).length, nW = items.filter(i => i.kind === 'watch').length,
+    nU = items.filter((i, k) => i.kind === 'upgrade' && !hs[k].fatal).length, nN = items.length - nF - nW - nU;
   const one = h => `${h.tag}: ${h.ac} ${h.reg}`;
   let title = items.length === 1 ? (items[0].kind === 'watch' ? `Watch update: ${items[0].what[0]} · ${hs[0].ac} ${hs[0].reg}` : one(hs[0]))
-    : [nF ? `${nF} fatal accident${nF > 1 ? 's' : ''}` : '', nN ? `${nN} new accident${nN > 1 ? 's' : ''}` : '', nW ? `${nW} watch update${nW > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ') + ` (first: ${hs[0].ac} ${hs[0].reg})`;
+    : [nF ? `${nF} fatal accident${nF > 1 ? 's' : ''}` : '', nN ? `${nN} new accident${nN > 1 ? 's' : ''}` : '', nU ? `${nU} injury update${nU > 1 ? 's' : ''}` : '', nW ? `${nW} watch update${nW > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ') + ` (first: ${hs[0].ac} ${hs[0].reg})`;
   if (test) title = 'TEST · ' + title;
 
   // plain text

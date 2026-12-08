@@ -34,6 +34,17 @@ export function prelimIsPiston(n) {
   const fam = family(n.make, n.model);
   return isPiston({ cat: '', engType: '', make: n.make || '', model: n.model || '', fam: fam[1] || '' });
 }
+// v0.69 (Wayne, 08-Dec-2026): an injury upgrade pings. When NTSB raises a case's injury level (e.g. "not yet stated" to
+// fatal: a fatal accident first listed without injuries never reached fatal-ping subscribers), subscribers whose ping
+// rows match the new level get "Now FATAL" / "Now serious". Accidents from the last UPGRADE_DAYS days only (older ones
+// update quietly); not for a case already pinged as fatal through its FAA prelim entry (viaPrelim) or already in the
+// subscriber's ping log as fatal. Found by the hourly check, the full check (queued in blob "upgrades" for the next
+// hourly check to send) and watched-case reads.
+export const UPGRADE_DAYS = 60;
+export const sevRank = c => c.fatal > 0 || /fatal/i.test(c.highest || '') ? 3 : c.serious > 0 || /serious/i.test(c.highest || '') ? 2 : c.minor > 0 || /minor/i.test(c.highest || '') ? 1 : 0;
+const noneStated = c => !c.fatal && !c.serious && !c.minor && !c.highest;
+export const upgradeOf = (o, c) => (o && c && sevRank(c) > sevRank(o)) ? { ntsb: c.ntsb, from: noneStated(o) ? 'injuries not yet stated' : injuryText(o), rank: sevRank(o) } : null;
+const keepMarks = (o, c) => { if (o && o.viaPrelim) c.viaPrelim = o.viaPrelim; return c; };
 const dayDiff = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
 const prelimLine = p => `${fmtDate(p.date)} ${p.reg} ${p.make} ${p.model}, ${p.city}${p.st ? ', ' + p.st : ''}`;
 
@@ -74,7 +85,7 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
   const state = (await B.get('cases')) || { asOf: null, cases: {}, backfillTo: null };
   const prior = state.cases || {};
   const now = { ...prior };
-  const fresh = [], changed = [];
+  const fresh = [], changed = [], upgrades = [];
   const day = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   const T = today();
   const SINCE = sinceFor(T);
@@ -100,6 +111,9 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
     if (!c.ntsb || c.date < SINCE || !US(c.country) || (c.mode && !/aviation/i.test(c.mode)) || !isPiston(c)) return;
     c.fp = fingerprint(c);
     const o = prior[c.ntsb];
+    keepMarks(now[c.ntsb] || o, c);
+    const up = upgradeOf(now[c.ntsb] || o, c);
+    if (up && !backfilling) upgrades.push(up);
     now[c.ntsb] = c;
     if (quiet) return;
     // a new case usually comes back from both the event-date and the modified-date query: count it once (v0.16 fix)
@@ -188,7 +202,7 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
     // v0.61: NC/NX/NL/NR antiques match their plain N-number (FAA "N22122" = NTSB "NC22122", Aeronca, Flora IN)
     const bare = t => String(t || '').replace(/^N[CXLR](?=[1-9])/, 'N');
     const hit = nowList.find(c => bare(c.reg) === bare(pr.reg) && dayDiff(c.date, pr.date) <= PRELIM_MATCH_DAYS);
-    if (hit) { if (pr.notified && pr.fatal && !pr.quietSeed) pingedViaPrelim.add(hit.ntsb); delete prelims[k]; return; }
+    if (hit) { if (pr.notified && pr.fatal && !pr.quietSeed) { pingedViaPrelim.add(hit.ntsb); now[hit.ntsb].viaPrelim = 1; } delete prelims[k]; return; }
     if (dayDiff(pr.date, T) > PRELIM_KEEP_DAYS) delete prelims[k];
   });
   const freshPrelims = seeding ? [] : Object.values(prelims).filter(pr => !pr.notified && pr.fatal);
@@ -211,7 +225,7 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
   }
   status.counts.casesChecked = cl.length;
   // v0.66: a watched case just read fresh from NTSB also updates its row in the list (and so the key stats)
-  byCase.forEach((c, n) => { if (c && now[n] && now[n].fp !== c.fp) now[n] = c; });
+  byCase.forEach((c, n) => { if (c && now[n] && now[n].fp !== c.fp) { const up = upgradeOf(now[n], c); if (up) upgrades.push(up); now[n] = keepMarks(now[n], c); } });
   const byTail = new Map();
   const tl = [...tails].slice(0, 60);
   for (let i = 0; i < tl.length; i += 5) {
@@ -222,6 +236,17 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
   }
   status.counts.tailsChecked = tl.length;
 
+  // v0.69: injury upgrades to ping: this run's plus any the full check queued
+  const queued = ((await B.get('upgrades')) || {}).list || [];
+  const freshIds = new Set(fresh.map(c => c.ntsb)), upSeen = new Set(), upItems = [];
+  for (const u of [...queued, ...upgrades]) {
+    const c = now[u.ntsb];
+    if (!c || upSeen.has(u.ntsb) || freshIds.has(u.ntsb) || sevRank(c) <= u.rank || c.date < day(T, -UPGRADE_DAYS)) continue;
+    if (c.fatal > 0 && (c.viaPrelim || pingedViaPrelim.has(c.ntsb))) continue;
+    upSeen.add(u.ntsb); upItems.push({ c, from: u.from });
+  }
+  status.counts.upgrades = upItems.length;
+
   // 4. pings
   let sent = 0;
   const dayKey = started.slice(0, 10);
@@ -230,6 +255,7 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
   // v0.40: one email per check per profile, listing every item (ping-email.mjs builds it); each item is logged
   const logLine = it => it.kind === 'prelim' ? `FATAL (prelim): ${it.pr.make} ${it.pr.model} ${it.pr.reg} — ${prelimLine(it.pr)}`
     : it.kind === 'watch' ? `Watch ${it.w.kind === 'tail' ? it.w.tail : it.w.id}: ${it.what[0]} — ${caseLine(it.c)}`
+    : it.kind === 'upgrade' ? `Now ${it.c.fatal > 0 ? 'FATAL' : injuryText(it.c)}: ${it.c.make} ${it.c.model} ${it.c.reg} — ${caseLine(it.c)}`
     : `${it.c.fatal > 0 ? 'FATAL' : 'New accident'}: ${it.c.make} ${it.c.model} ${it.c.reg} — ${caseLine(it.c)}`;
   const send = async (p, items) => {
     if (!items.length) return;
@@ -261,6 +287,13 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
           dirty = true;
         }
       }
+      // v0.69: injury upgrades (skip one this profile already got as fatal, e.g. from an FAA prelim before v0.69)
+      for (const u of upItems) {
+        if (!matchesRules(u.c, p.rules)) continue;
+        if (u.c.fatal > 0 && u.c.reg && (p.log || []).some(l => /^(Not emailed[^:]*: )?(Now )?FATAL/.test(l.text) && l.text.includes(' ' + u.c.reg + ' —'))) continue;
+        items.push({ kind: 'upgrade', c: u.c, from: u.from });
+        dirty = true;
+      }
     }
     for (const w of p.watches || []) {
       // candidates for this watch: the case itself, or every case on the tail
@@ -287,7 +320,7 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
       if (latest) w.latest = { ntsb: latest.ntsb, date: latest.date, status: latest.status, reportDate: latest.reportDate, highest: injuryText(latest), mkey: latest.mkey, make: latest.make, model: latest.model };
     }
     // a case that's both new and on a watched N-number is listed once, as new
-    const newIds = new Set(items.filter(i => i.kind === 'new').map(i => i.c.ntsb));
+    const newIds = new Set(items.filter(i => i.kind === 'new' || i.kind === 'upgrade').map(i => i.c.ntsb));
     const one = items.filter(i => !(i.kind === 'watch' && newIds.has(i.c.ntsb)));
     if (one.length) { await send(p, one); dirty = true; }
     if (dirty) {
@@ -304,6 +337,7 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
   }
 
   if (sent) await B.set('sends', sends);
+  if (queued.length && !silent) await B.set('upgrades', { list: [] });
   if (!silent) Object.values(prelims).forEach(pr => { pr.notified = true; });
   state.cases = now;
   state.prelims = prelims;
@@ -343,6 +377,7 @@ export async function sweepStep(context, { budgetMs = 4500, start = false, minGa
     }
     const SINCE = sinceFor(today()), t0 = Date.now();
     let changed = false;
+    const ups = [];
     while (sw.ids.length && Date.now() - t0 < budgetMs) {
       const batch = sw.ids.splice(0, 6);
       await Promise.all(batch.map(async n => {
@@ -353,12 +388,16 @@ export async function sweepStep(context, { budgetMs = 4500, start = false, minGa
           if (!c.ntsb || c.date < SINCE || !US(c.country) || (c.mode && !/aviation/i.test(c.mode)) || !isPiston(c)) return;
           c.fp = fingerprint(c);
           const o = cases[n];
+          keepMarks(o, c);
+          const up = upgradeOf(o, c);
+          if (up) ups.push(up);
           if (o.fp !== c.fp || o.date !== c.date || o.def !== c.def || o.damage !== c.damage) { sw.updated++; changed = true; }
           cases[n] = c;
         } catch (e) { sw.failed++; }
       }));
     }
     if (changed) { state.cases = cases; await B.set('cases', state); }
+    if (ups.length) { const q = (await B.get('upgrades')) || { list: [] }; q.list = [...(q.list || []), ...ups].slice(-500); await B.set('upgrades', q); }
     if (!sw.ids.length) sw.doneAt = new Date().toISOString();
     await B.set('sweep', sw);
     return { done: !sw.ids.length, recent: false, ...prog(sw) };
