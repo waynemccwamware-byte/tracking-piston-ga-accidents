@@ -25,7 +25,7 @@
 
 import { rowsOf, SEVS } from '../lib/common.mjs';
 import { blobs, json, page, apiUrl, unsubUrl, manageUrl, casesForTail, caseByNumber, slimCase, tailKey, sendEmail, emailReady, APP_URL, sinceNow, fmtDate } from '../lib/common.mjs';
-import { runPoll } from '../lib/poll-core.mjs';
+import { runPoll, sweepStep } from '../lib/poll-core.mjs';
 import { buildPing } from '../lib/ping-email.mjs';
 import { prelimId, stateCode, noticesFromCsv } from '../lib/faa-prelim.mjs';
 import { family } from '../lib/common.mjs';
@@ -206,12 +206,18 @@ export default async (req, context) => {
     if (op === 'refresh' && req.method === 'POST') {
       const st = await B.get('status');
       if (st && Date.now() - Date.parse(st.lastRun) < 10 * 60e3) return json(429, { error: 'Checked less than 10 minutes ago', status: st });
-      // v0.67: same lock as the hourly check (the Recent accidents button calls this), and a shorter re-read budget
+      // v0.67: same lock as the hourly check (Check NTSB now calls this first)
       const lock = await B.get('lock');
       if (lock && lock.at && Date.now() - lock.at < 120e3) return json(409, { error: 'A check is running now', busy: true });
       await B.set('lock', { at: Date.now() });
-      try { return json(200, { status: await runPoll(context, { gapBudgetMs: 2000, recheckMs: 2000 }) }); }   // page calls get ~10 s
+      try { return json(200, { status: await runPoll(context, { gapBudgetMs: 3000 }) }); }   // page calls get ~10 s
       finally { await B.set('lock', { at: 0 }); }
+    }
+
+    // v0.68: Check NTSB now's full check, one ~5 s piece per call; the page calls again until done (see sweepStep)
+    if (op === 'sweep' && req.method === 'POST') {
+      try { return json(200, await sweepStep(context, { start: true })); }
+      catch (e) { return json(502, { error: e.message }); }
     }
 
     // v0.58: what the FAA's export links answered on the last check (diagnostic; no personal data)
