@@ -133,6 +133,33 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
   try { const raw = await casesModified(day(T, -2), T); take(raw, quiet); status.counts.modified = raw.length; }
   catch (e) { errs.push('modified: ' + e.message); }
 
+  // v0.66 (Wayne, 08-Dec-2026): re-check older open cases one by one. After 14 days a case only updated if NTSB's
+  // modified-date query caught the change, and some slipped by: WPR27FA039 (N7217P) stayed "injuries not yet stated"
+  // and 15-Nov in the list after NTSB's preliminary report gave 3 fatal and 16-Nov, so the key stats missed it.
+  // Each run re-reads up to RECHECK_MAX open cases older than the 14-day window, cases with no injuries stated first,
+  // then the ones re-read longest ago (about every 3 days each), inside ~5 s. Quiet: updates the list, no new pings.
+  if (!backfilling) {
+    const RECHECK_MAX = 24, t0 = Date.now();
+    const rk = state.recheck || {};
+    const noInj = c => !c.fatal && !c.serious && !c.minor && !c.highest;
+    const due = Object.values(now).filter(c => !c.closed && c.date < recentFrom)
+      .sort((a, b) => (noInj(b) - noInj(a)) || String(rk[a.ntsb] || '').localeCompare(String(rk[b.ntsb] || '')))
+      .slice(0, RECHECK_MAX);
+    let n = 0, upd = 0;
+    for (let i = 0; i < due.length && Date.now() - t0 < 5000; i += 6) {
+      await Promise.all(due.slice(i, i + 6).map(async c => {
+        try {
+          const rc = (await caseByNumber(c.ntsb, 6000))[0];
+          rk[c.ntsb] = started; n++;
+          if (rc) { const before = now[c.ntsb] && now[c.ntsb].fp; take([rc], true); if (now[c.ntsb] && now[c.ntsb].fp !== before) upd++; }
+        } catch (e) { /* try again next run */ }
+      }));
+    }
+    Object.keys(rk).forEach(k => { if (!now[k]) delete rk[k]; });
+    state.recheck = rk;
+    status.counts.recheck = `${n} re-read, ${upd} updated`;
+  }
+
   // 1b. FAA preliminary notices (the last 10 business days). The first read is quiet, so the notices already
   //     listed when this went live don't all ping at once.
   const prelims = { ...(state.prelims || {}) };
@@ -208,6 +235,8 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
     }));
   }
   status.counts.casesChecked = cl.length;
+  // v0.66: a watched case just read fresh from NTSB also updates its row in the list (and so the key stats)
+  byCase.forEach((c, n) => { if (c && now[n] && now[n].fp !== c.fp) now[n] = c; });
   const byTail = new Map();
   const tl = [...tails].slice(0, 60);
   for (let i = 0; i < tl.length; i += 5) {

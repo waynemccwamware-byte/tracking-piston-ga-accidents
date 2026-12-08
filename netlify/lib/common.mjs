@@ -120,7 +120,7 @@ export async function casesByEventDate(fromISO, toISO) {
 }
 export const casesModified = (fromISO, toISO) =>
   ntsbGet('https://api.ntsb.gov/public/api/Common/v1/GetCasesByModifiedDateRange/', { startDate: mdy(fromISO), endDate: mdy(toISO) }, 20000);
-export const caseByNumber = n => ntsbGet('GetAviationCase/', { ntsbNumber: n });
+export const caseByNumber = (n, ms) => ntsbGet('GetAviationCase/', { ntsbNumber: n }, ms);
 
 const num = v => (typeof v === 'number' && isFinite(v) ? v : 0);
 const str = v => (v == null ? '' : String(v).trim());
