@@ -376,6 +376,18 @@ export default async (req, context) => {
       return json(200, { ok: true, notices: ns.length, accidents: acc, from: dates[0] || null, to: dates[dates.length - 1] || null });
     }
 
+    // v0.65 (Wayne, 08-Dec-2026): right after an import, run the check now for the admin, without the public
+    // 10-minute limit (the hourly check often ran just before, so the import waited an hour). Uses the poll lock;
+    // if a check is running, answers 409 busy and the page tries again a few seconds later.
+    if (op === 'check-now' && req.method === 'POST') {
+      if (!isOwner(p)) return json(403, { error: 'Admin only' });
+      const lock = await B.get('lock');
+      if (lock && lock.at && Date.now() - lock.at < 120e3) return json(409, { error: 'A check is running now', busy: true });
+      await B.set('lock', { at: Date.now() });
+      try { return json(200, { status: await runPoll(context, { gapBudgetMs: 3000 }) }); }
+      finally { await B.set('lock', { at: 0 }); }
+    }
+
     if ((op === 'prelim-add' || op === 'prelim-del') && req.method === 'POST') {
       if (!isOwner(p)) return json(403, { error: 'Only the admin can change prelim entries' });
       const body = await req.json().catch(() => ({}));

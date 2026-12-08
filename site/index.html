@@ -466,7 +466,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.64</span>
+    <span class="ver mono">v0.65</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -1303,10 +1303,16 @@ $('faaGo').onclick = async () => {
   $('faaGo').disabled = true; say('Importing…');
   try {
     const d = await authed('faa-import', { csv: await f.text(), name: f.name });
-    say(`Imported ${d.notices} notices (${d.accidents} accidents), ${d.from ? dmy(d.from) : '?'} to ${d.to ? dmy(d.to) : '?'}. Checking now…`);
-    const r = await fetch(API + '?op=refresh', { method: 'POST' });
-    say(`Imported ${d.notices} notices (${d.accidents} accidents), ${d.from ? dmy(d.from) : '?'} to ${d.to ? dmy(d.to) : '?'}. ` + (r.ok ? 'Checked; the list is up to date.' : 'It will be used at the next hourly check.'));
-    loadFeed(true);
+    const head = `Imported ${d.notices} notices (${d.accidents} accidents), ${d.from ? dmy(d.from) : '?'} to ${d.to ? dmy(d.to) : '?'}. `;
+    say(head + 'Checking now…');
+    // v0.65: run the check at once (admin, no 10-minute limit); if one is already running, wait and try again
+    let ok = false;
+    for (let i = 0; i < 8 && !ok; i++) {
+      try { await authed('check-now', {}); ok = true; }
+      catch (e) { if (e.status !== 409) break; say(head + 'A check is running; trying again…'); await new Promise(r => setTimeout(r, 5000)); }
+    }
+    await loadFeed(true);
+    say(head + (ok ? 'Checked; Recent accidents is up to date.' : 'Couldn\'t check just now; it will be used at the next hourly check.'), !ok);
   } catch (e) { say('Not imported: ' + e.message, true); }
   $('faaGo').disabled = false;
 };
