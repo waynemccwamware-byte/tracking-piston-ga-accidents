@@ -65,7 +65,7 @@ const describeChange = (o, c) => {
   return bits;
 };
 
-export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = {}) {
+export async function runPoll(context, { silent = false, gapBudgetMs = 4000, recheckMs = 5000 } = {}) {
   const B = blobs(context);
   const started = new Date().toISOString();
   const status = { lastRun: started, ok: false, error: '', counts: {}, note: '' };
@@ -146,7 +146,7 @@ export async function runPoll(context, { silent = false, gapBudgetMs = 4000 } = 
       .sort((a, b) => (noInj(b) - noInj(a)) || String(rk[a.ntsb] || '').localeCompare(String(rk[b.ntsb] || '')))
       .slice(0, RECHECK_MAX);
     let n = 0, upd = 0;
-    for (let i = 0; i < due.length && Date.now() - t0 < 5000; i += 6) {
+    for (let i = 0; i < due.length && Date.now() - t0 < recheckMs; i += 6) {
       await Promise.all(due.slice(i, i + 6).map(async c => {
         try {
           const rc = (await caseByNumber(c.ntsb, 6000))[0];

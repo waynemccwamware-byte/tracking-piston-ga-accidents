@@ -206,7 +206,12 @@ export default async (req, context) => {
     if (op === 'refresh' && req.method === 'POST') {
       const st = await B.get('status');
       if (st && Date.now() - Date.parse(st.lastRun) < 10 * 60e3) return json(429, { error: 'Checked less than 10 minutes ago', status: st });
-      return json(200, { status: await runPoll(context, { gapBudgetMs: 3000 }) });   // page calls get ~10 s
+      // v0.67: same lock as the hourly check (the Recent accidents button calls this), and a shorter re-read budget
+      const lock = await B.get('lock');
+      if (lock && lock.at && Date.now() - lock.at < 120e3) return json(409, { error: 'A check is running now', busy: true });
+      await B.set('lock', { at: Date.now() });
+      try { return json(200, { status: await runPoll(context, { gapBudgetMs: 2000, recheckMs: 2000 }) }); }   // page calls get ~10 s
+      finally { await B.set('lock', { at: 0 }); }
     }
 
     // v0.58: what the FAA's export links answered on the last check (diagnostic; no personal data)
