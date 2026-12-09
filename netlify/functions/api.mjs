@@ -239,7 +239,7 @@ export default async (req, context) => {
       const ac = (rc.aircrafts || [])[0] || {};
       return json(200, { caseKeys: Object.keys(rc), aircraftKeys: Object.keys(ac), casePick: pick(rc), aircraftPick: pick(ac),
         engineKeys: Object.keys(((ac.engines || [])[0]) || {}), operatingCertificates: ac.operatingCertificates, operatorScopes: ac.operatorScopes,
-        itinerary: ac.itinerary, aircraftAccidents: ac.aircraftAccidents }, { 'Cache-Control': 'no-store' });
+        ownerOperators: ac.ownerOperators, caseScalars: Object.fromEntries(Object.entries(rc).filter(([k, v]) => v == null || typeof v !== 'object').map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 40) : v])) }, { 'Cache-Control': 'no-store' });
     }
     if (op === 'trend-step') {
       try { return json(200, await trendStep(context), { 'Cache-Control': 'no-store' }); }
