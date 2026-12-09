@@ -466,11 +466,11 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.69</span>
+    <span class="ver mono">v0.70</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
-  <div class="xlink"><a class="xtext" href="https://piston-ga-stats.netlify.app/" id="statsLink">Accident statistics by type in GA Accident Stats →</a></div>
+  <div class="xlink"><a class="xtext" href="https://piston-ga-stats.netlify.app/" id="statsLink">Accident statistics by type (selected makes) in GA Accident Stats →</a></div>
 
   <div class="panel">
 
@@ -780,13 +780,12 @@ $('scopeSeg').addEventListener('click', e => {
   drawStats();
 });
 const SCOPE_NAME = { all: 'piston', S: 'piston single', T: 'piston twin' };
-// Counted like GA Accident Stats' Summary: its piston types only (homebuilts and other makes left out), Part 91.
-// NTSB's new cases often don't say the Part yet; those count (GA Accident Stats counts a blank Part as 91 too).
+// v0.70 (Wayne, 08-Dec-2026): every US piston airplane in the list, Part 91 (homebuilts and every make included; it
+// was GA Accident Stats' listed types only). NTSB's new cases often don't say the Part yet; those count.
+// Twins by NTSB's engine count (common.mjs isTwin); with no count, GA Accident Stats' twin families; else a single.
 const notPart91 = c => /\b(121|125|129|133|135|137)\b/.test(c.far || '');
-const inScope = c => {
-  if (!TREND || !c.fam || notPart91(c) || !TREND.fams.includes(c.fam)) return false;
-  return st.scope === 'all' || (st.scope === 'T') === TREND.twins.includes(c.fam);
-};
+const isTwinCase = c => c.nEng ? c.nEng >= 2 : TWINS.has(c.fam);
+const inScope = c => !notPart91(c) && (st.scope === 'all' || (st.scope === 'T') === isTwinCase(c));
 
 // The window for the selected year: from 01-Jan to `end` (today, or 31-Dec for a past year); the trend counts to `cut`
 // (LAG days back, at most 31-Dec). `complete` = a past year NTSB has had LAG days past 31-Dec to list.
@@ -795,27 +794,51 @@ function yearWin(y) {
   return { from, end: today < dec ? today : dec, cut: lagDay < dec ? lagDay : dec, complete: lagDay >= dec, current: today <= dec };
 }
 const fillingYear = y => !!(FEED && FEED.coveredFrom && FEED.coveredFrom > `${y}-01-01` && FEED.coveredFrom <= yearWin(y).end);
-let TREND = null;   // site/data/trend.json (tools/build-trend.py)
-const loadTrend = async () => { if (!TREND) TREND = await (await fetch('data/trend.json', { cache: 'no-cache' })).json(); };
-function drawStats() { loadTrend().then(drawStats2).catch(() => { $('kcSvg').innerHTML = '<span class="kc-wait">Chart unavailable.</span>'; }); }
+// v0.70: the trend comes from the server (op=trend; built from the NTSB API with this app's own rules, poll-core.mjs
+// trendStep), not site/data/trend.json. When there's none for the latest full year, this page builds it, a month of
+// NTSB data per call, showing progress; the server also builds it on its own (poll.mjs).
+let TREND = null, TREND_BUILDING = null;
+async function loadTrend() {
+  if (TREND) return;
+  const d = await (await fetch(API + '?op=trend', { cache: 'no-store' })).json();
+  if (d.trend) { TREND = d.trend; return; }
+  if (!TREND_BUILDING) TREND_BUILDING = (async () => {
+    for (let i = 0; i < 400; i++) {
+      const r = await fetch(API + '?op=trend-step', { method: 'POST' });
+      const s = await r.json().catch(() => ({}));
+      if (s.done) break;
+      if (s.next) $('kcSvg').innerHTML = `<span class="kc-wait">Building the trend from NTSB data: ${s.next.slice(0, 4)} of ${String(s.to || d.last).slice(0, 4)}…</span>`;
+      if (s.busy || s.error || !r.ok) await new Promise(ok => setTimeout(ok, 3000));
+    }
+    const d2 = await (await fetch(API + '?op=trend', { cache: 'no-store' })).json();
+    if (!d2.trend) throw new Error('trend not built');
+    TREND = d2.trend;
+  })();
+  await TREND_BUILDING;
+}
+function drawStats() {
+  if (!TREND) { $('kcSvg').innerHTML = '<span class="kc-wait">Loading…</span>'; }
+  drawStats2(); // the counts don't need the trend
+  loadTrend().then(() => drawStats2()).catch(() => { $('kcSvg').innerHTML = '<span class="kc-wait">Chart unavailable just now.</span>'; });
+}
 function drawStats2() {
   const d = FEED, y = st.year, w = yearWin(y);
   const acc = st.cases.filter(c => c.date.startsWith(y + '-') && isAcc(c) && inScope(c)), fatal = acc.filter(c => c.fatal > 0);
-  $('ksHead').innerHTML = (w.current ? `<b>Year to date ${y}</b>` : `<b>${y}${w.complete ? ', full year' : ', so far'}</b>`) + ` · US ${SCOPE_NAME[st.scope]}s, Part 91`;
+  $('ksHead').innerHTML = (w.current ? `<b>Year to date ${y}</b>` : `<b>${y}${w.complete ? ', full year' : ', so far'}</b>`) + ` · US ${SCOPE_NAME[st.scope]} airplanes, Part 91`;
   $('ksTotal').textContent = acc.length.toLocaleString();
   $('ksFatal').textContent = fatal.length.toLocaleString();
   $('sinceSub').textContent = w.current ? `event dates from ${dmy(w.from)} to today` : `event dates in ${y}`;
   const filling = fillingYear(y);
-  let foot = `Counted like GA Accident Stats' Summary: its ${SCOPE_NAME[st.scope]} types (homebuilts and other makes left out, though they're in the list below), Part 91 (a case NTSB hasn't given a Part yet counts), NTSB accidents only (incidents left out), by event date, whatever the list's filters are set to. NTSB lists cases days after they happen, so recent numbers run low.`;
+  let foot = `Every US ${SCOPE_NAME[st.scope]} airplane in the list below, every make and homebuilts included, flying Part 91 (a case NTSB hasn't given a Part yet counts); twins by NTSB's engine count. NTSB accidents only (incidents and PRELIM entries left out), by event date, whatever the list's filters are set to. NTSB lists cases days after they happen, so recent numbers run low. GA Accident Stats covers selected makes only, so its numbers are lower.`;
   if (filling) foot += ` Still filling in accidents before ${dmy(d.coveredFrom)} (it finishes within minutes), so these numbers will rise; the chart shows once it's done.`;
-  else foot += ` Chart: the 3-year average of fatal accidents a year in the same types, Part 91, from GA Accident Stats' NTSB data (${TREND.ntsbAsOf ? 'as of ' + dmy(TREND.ntsbAsOf) : ''}); dots: ${y}'s fatal accidents by quarter, each turned into a yearly pace allowing for the season (a quarter's count ÷ that quarter's average share of a year's fatal accidents, ${TREND.qshare.map((v, i) => 'Q' + (i + 1) + ' ' + Math.round(v * 100) + '%').join(', ')}, ${Object.keys(TREND.years.S).slice(-10)[0]}–${Object.keys(TREND.years.S).slice(-1)[0]}). A solid dot is a quarter that ended at least ${LAG} days ago; an open dot is a quarter still under way or still being listed by NTSB, paced from the part counted so far (to ${dmy(w.cut)}), so it can swing a lot.`;
+  else if (TREND) foot += ` Chart: the 3-year average of fatal accidents a year, counted the same way from the NTSB's own data (built ${dmy(TREND.builtAt)}, ${TREND.from}–${TREND.last}${TREND.gaps && TREND.gaps.length ? '; NTSB could not supply ' + TREND.gaps.join(', ') : ''}); dots: ${y}'s fatal accidents by quarter, each turned into a yearly pace allowing for the season (a quarter's count ÷ that quarter's average share of a year's fatal accidents, ${TREND.qshare.map((v, i) => 'Q' + (i + 1) + ' ' + Math.round(v * 100) + '%').join(', ')}, ${Object.keys(TREND.years.S).slice(-10)[0]}–${Object.keys(TREND.years.S).slice(-1)[0]}). A solid dot is a quarter that ended at least ${LAG} days ago; an open dot is a quarter still under way or still being listed by NTSB, paced from the part counted so far (to ${dmy(w.cut)}), so it can swing a lot.`;
   $('ksFoot').textContent = foot;
   $('kstats').hidden = false;
-  drawKChart(filling);
+  if (TREND) drawKChart(filling);
 }
 
-// v0.33 (Wayne, 26-Nov-2026): fatal accidents a year, 3-year average 2002 to the last full year (GA Accident Stats
-// data), and the selected year's quarters as dots at a seasonally adjusted yearly pace. Y axis from 0. The selected
+// v0.33 (Wayne, 26-Nov-2026): fatal accidents a year, 3-year average to the last full year (from v0.70 the NTSB's own
+// data, 2009 on, so the line starts 2011), and the selected year's quarters as dots at a seasonally adjusted yearly pace. Y axis from 0. The selected
 // year gets about a fifth of the width so its four dots don't pile up. Inline SVG, no library.
 function drawKChart(filling) {
   if (filling) { $('kcSvg').innerHTML = '<span class="kc-wait">Chart once the year is filled in.</span>'; $('kcLeg').textContent = ''; return; }

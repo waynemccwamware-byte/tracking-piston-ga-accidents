@@ -25,7 +25,7 @@
 
 import { rowsOf, SEVS } from '../lib/common.mjs';
 import { blobs, json, page, apiUrl, unsubUrl, manageUrl, casesForTail, caseByNumber, slimCase, tailKey, sendEmail, emailReady, APP_URL, sinceNow, fmtDate } from '../lib/common.mjs';
-import { runPoll, sweepStep } from '../lib/poll-core.mjs';
+import { runPoll, sweepStep, trendStep, trendLastFull, TREND_RULES } from '../lib/poll-core.mjs';
 import { buildPing } from '../lib/ping-email.mjs';
 import { prelimId, stateCode, noticesFromCsv } from '../lib/faa-prelim.mjs';
 import { family } from '../lib/common.mjs';
@@ -212,6 +212,18 @@ export default async (req, context) => {
       await B.set('lock', { at: Date.now() });
       try { return json(200, { status: await runPoll(context, { gapBudgetMs: 3000 }) }); }   // page calls get ~10 s
       finally { await B.set('lock', { at: 0 }); }
+    }
+
+    // v0.70: the key stats' trend (built from NTSB by trendStep); the page builds it piece by piece when there's none
+    if (op === 'trend') {
+      const t = await B.get('trend');
+      if (t && t.last >= trendLastFull() && t.rules === TREND_RULES) return json(200, { trend: t }, { 'Cache-Control': 'no-store' });
+      const b = await B.get('trend-build');
+      return json(200, { trend: null, old: t || null, next: b ? b.next : null, last: trendLastFull() }, { 'Cache-Control': 'no-store' });
+    }
+    if (op === 'trend-step') {
+      try { return json(200, await trendStep(context), { 'Cache-Control': 'no-store' }); }
+      catch (e) { return json(200, { error: e.message }, { 'Cache-Control': 'no-store' }); }   // 200 so the page and tools see why
     }
 
     // v0.68: Check NTSB now's full check, one ~5 s piece per call; the page calls again until done (see sweepStep)

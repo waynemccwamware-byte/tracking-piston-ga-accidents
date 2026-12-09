@@ -56,14 +56,10 @@ rules, email, watches with what was last seen, recent pings).
   a cap are logged in the profile as "Not emailed (daily limit reached)".
 - Sender: pings@alerts.wamware.com (domain verified in Resend 25-Nov-2026). `PING_FROM` overrides it.
 
-## Fatal accidents vs. trend (v0.12)
+## Fatal accidents vs. trend
 
-`site/data/trend.json` (built by `tools/build-trend.py` from GA Accident Stats' accidents.json) holds the
-month/day of every fatal accident in GA Accident Stats' piston types for the last ten full years. The page
-counts this year's fatal accidents in those same types from the start of the stats window to 14 days ago,
-and compares them with: straight-line trend of the ten yearly totals carried to this year × the average share
-of a year's fatal accidents falling between those dates. Differences smaller than 2 × √expected are labeled
-"within normal variation". Rebuild trend.json each January.
+Superseded: see "Key stats" below (v0.70 builds the trend from the NTSB API; site/data/trend.json and
+tools/build-trend.py were removed).
 
 ## Open items
 
@@ -99,14 +95,22 @@ of a year's fatal accidents falling between those dates. Differences smaller tha
 ## Key stats and chart (v0.33)
 
 One calendar year at a time (year picker when the list holds two; before 15-Jan the page opens on last year).
-All pistons / All singles / All twins (remembered), counted like GA Accident Stats' Summary: its piston types,
-Part 91 (blank Part counts). Two numbers (fatal accidents, accidents) and a small chart of fatal accidents a year:
-the 3-year average from 2002 to the last full year (GA Accident Stats data) and the selected year's quarters as
-dots at a seasonally adjusted yearly pace (count ÷ the quarter's average share of a year's fatal accidents); solid
-once a quarter ended 14+ days ago, open while it's under way. Y axis from 0; the selected year gets ~a fifth of the
-width. No "better/worse than trend" text for now (Wayne, 26-Nov-2026). `site/data/trend.json`: `years.S` / `years.T`
-(fatal accidents a year, 2000 on) and `qshare`; rebuild each January with
-`python3 tools/build-trend.py <piston-ga-stats>/site/data/accidents.json`.
+All pistons / All singles / All twins (remembered). From v0.70 (Wayne, 08-Dec-2026) they count every US piston
+airplane in the list, every make and homebuilts included, Part 91 (blank Part counts); twins by NTSB's engine count
+(else GA Accident Stats' twin families). Before v0.70 they counted only GA Accident Stats' listed types, which was
+about 60% of AOPA's non-commercial fixed-wing fatal count. Two numbers (fatal accidents, accidents) and a small chart
+of fatal accidents a year: the 3-year average from 2011 to the last full year and the selected year's quarters as
+dots at a seasonally adjusted yearly pace (count ÷ the quarter's average share of a year's fatal accidents, last ten
+full years); solid once a quarter ended 14+ days ago, open while it's under way. Y axis from 0; the selected year
+gets ~a fifth of the width. No "better/worse than trend" text for now (Wayne, 26-Nov-2026).
+The trend is blob `trend` (`years.S` / `years.T` fatal accidents a year 2009 on (NTSB changed its data collection in 2009), `acc` all accidents, `qshare`),
+built by poll-core.mjs `trendStep` from the NTSB API (GetCasesByDateRange, a month per step) with the app's own
+rules. Built automatically by the scheduler each year from 01-Feb for the year just ended, and by the page (op=trend /
+op=trend-step) if none exists. No January rebuild by hand any more.
+The Part comes from NTSB's ownerOperators[].regulationFlightConductedUnder and the engine count from
+aircraftNumberOfEngines (v0.70; before that the Part was read from a field NTSB never fills, so Part 135/137
+accidents were counted). Cross-check 08-Dec-2026: fatal accidents 146 (2022), 143 (2023), 127 (2024), about 92% of
+AOPA McSpadden non-commercial fixed-wing (157, 156, 139), same 11% drop 2023 to 2024.
 
 ## Forgot my code (v0.48, 03-Dec-2026) — superseded by v0.51 below
 
