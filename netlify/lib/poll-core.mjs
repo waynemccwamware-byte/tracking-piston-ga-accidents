@@ -392,7 +392,9 @@ export async function sweepStep(context, { budgetMs = 4500, start = false, minGa
           keepMarks(o, c);
           const up = upgradeOf(o, c);
           if (up) ups.push(up);
-          if (o.fp !== c.fp || o.date !== c.date || o.def !== c.def || o.damage !== c.damage) { sw.updated++; changed = true; }
+          if (o.fp !== c.fp || o.date !== c.date || o.def !== c.def || o.damage !== c.damage) sw.updated++;
+          // v0.70: save any difference (e.g. the Part and engine count, which don't count as an update)
+          if (JSON.stringify(o) !== JSON.stringify(c)) changed = true;
           cases[n] = c;
         } catch (e) { sw.failed++; }
       }));
