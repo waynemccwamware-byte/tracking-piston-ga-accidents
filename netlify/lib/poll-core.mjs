@@ -373,7 +373,7 @@ export async function sweepStep(context, { budgetMs = 4500, start = false, minGa
     const cases = state.cases || {};
     if (!running) {
       if (!start || (sw.doneAt && Date.now() - Date.parse(sw.doneAt) < minGapMs)) return { done: true, recent: true, ...prog(sw) };
-      const ids = Object.values(cases).filter(c => !c.closed || c.nEng == null).sort((a, b) => b.date.localeCompare(a.date)).map(c => c.ntsb);
+      const ids = Object.values(cases).filter(c => !c.closed || c.v !== 2).sort((a, b) => b.date.localeCompare(a.date)).map(c => c.ntsb);
       sw = { startedAt: new Date().toISOString(), ids, total: ids.length, updated: 0, failed: 0, doneAt: null };
     }
     const SINCE = sinceFor(today()), t0 = Date.now();
@@ -412,6 +412,7 @@ export async function sweepStep(context, { budgetMs = 4500, start = false, minGa
 // blob "trend" = {source, builtAt, from, last, years: {S: {year: fatal}, T: {...}}, acc: {year: all accidents}, qshare}.
 // Driven by the page (op=trend-step) when no current trend exists, and yearly by poll.mjs (from 01-Feb, for the
 // year just ended). One step at a time (lock "trend-lock").
+export const TREND_RULES = 2;   // bump when the counting rules change: the trend is rebuilt
 export const TREND_FROM = 2009;   // NTSB changed its data collection in 2009 (Wayne); Jan-2008 answers 500 anyway
 export const trendLastFull = () => { const n = new Date(), y = n.getUTCFullYear(); return n.getUTCMonth() >= 1 ? y - 1 : y - 2; };
 // One month (or one week of it, wk 0-3) of event dates. US and foreign aviation cases run ~100-250 a month, under
@@ -429,13 +430,13 @@ export async function trendStep(context, { budgetMs = 4000, force = false } = {}
   if (!B.ok) throw new Error('Blobs unavailable');
   const last = trendLastFull();
   const cur = await B.get('trend');
-  if (cur && cur.last >= last && !force) return { done: true, last: cur.last, builtAt: cur.builtAt };
+  if (cur && cur.last >= last && cur.rules === TREND_RULES && !force) return { done: true, last: cur.last, builtAt: cur.builtAt };
   const lock = await B.get('trend-lock');
   if (lock && lock.at && Date.now() - lock.at < 60e3) { const b = (await B.get('trend-build')) || {}; return { busy: true, next: b.next || null, last }; }
   await B.set('trend-lock', { at: Date.now() });
   try {
     let b = (await B.get('trend-build')) || null;
-    if (!b || b.to !== `${last}-12` || b.from !== TREND_FROM || force && !b.forced) b = { from: TREND_FROM, next: `${TREND_FROM}-01`, to: `${last}-12`, y: {}, forced: !!force };
+    if (!b || b.to !== `${last}-12` || b.from !== TREND_FROM || b.rules !== TREND_RULES || force && !b.forced) b = { rules: TREND_RULES, from: TREND_FROM, next: `${TREND_FROM}-01`, to: `${last}-12`, y: {}, forced: !!force };
     const t0 = Date.now();
     // A month NTSB fails twice (Jan-2008 answered 500, 08-Dec-2026) is read a week at a time; a week that fails
     // twice is skipped and listed in gaps (shown in the chart's note).
@@ -472,7 +473,7 @@ export async function trendStep(context, { budgetMs = 4000, force = false } = {}
       const shares = [];
       for (let y = last - 9; y <= last; y++) { const Y = b.y[y]; const n = Y ? Y.q.reduce((a, v) => a + v, 0) : 0; if (n) shares.push(Y.q.map(v => v / n)); }
       const qshare = [0, 1, 2, 3].map(q => Math.round(shares.reduce((a, s) => a + s[q], 0) / shares.length * 1e4) / 1e4);
-      const t = { source: 'NTSB Public API (GetCasesByDateRange), this app\'s piston test, US, Part 91, accidents', builtAt: new Date().toISOString(), from: TREND_FROM, last, years, acc, qshare, gaps: b.gaps };
+      const t = { source: 'NTSB Public API (GetCasesByDateRange), this app\'s piston test, US, Part 91, accidents', builtAt: new Date().toISOString(), rules: TREND_RULES, from: TREND_FROM, last, years, acc, qshare, gaps: b.gaps };
       await B.set('trend', t);
       await B.del('trend-build');
       return { done: true, last, builtAt: t.builtAt };

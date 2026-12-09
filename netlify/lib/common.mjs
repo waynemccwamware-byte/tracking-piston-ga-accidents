@@ -165,9 +165,12 @@ export function slimCase(c, tail) {
     cat: str(ac.aircraftCategory),
     engType: str(eng.engineType || ac.engineType),
     // v0.70: number of engines (NTSB's count, else its engine records), for singles vs twins across every type
-    nEng: typeof ac.numberOfEngines === 'number' && ac.numberOfEngines > 0 ? ac.numberOfEngines : (Array.isArray(ac.engines) ? ac.engines.length : 0),
+    nEng: +ac.aircraftNumberOfEngines > 0 ? +ac.aircraftNumberOfEngines : (Array.isArray(ac.engines) ? ac.engines.length : 0),
     amateur: !!ac.aircraftAmateurBuilt,
-    far: str(ac.regulationFlightConductedUnder || ac.federalRegulation || ''),
+    // v0.70: the flight's Part is in ownerOperators[].regulationFlightConductedUnder ("91", "135", …; checked on
+    // ANC24LA043, 08-Dec-2026); the aircraft-level names read before were never filled, so every case counted as Part 91
+    far: str(((Array.isArray(ac.ownerOperators) ? ac.ownerOperators : []).find(o => o && o.regulationFlightConductedUnder) || {}).regulationFlightConductedUnder || ac.regulationFlightConductedUnder || ''),
+    v: 2,   // v0.70 field rules (far, nEng); the full check re-reads cases stored before them once
     brand: fam[0] || '', fam: fam[1] || '',
   };
 }

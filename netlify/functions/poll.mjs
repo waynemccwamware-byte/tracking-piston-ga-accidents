@@ -5,7 +5,7 @@
 // minutes, and otherwise it's the same hourly check as before. NTSB data changes at most a few times a day; hourly
 // keeps a fatal ping within about an hour of NTSB posting the case. v0.68: between hourly checks it also runs the
 // daily full check (every open case re-read, ~03:00 Pacific) and finishes one a page started. Run on demand in Netlify: Functions > poll > Run now.
-import { runPoll, sweepStep, trendStep, trendLastFull } from '../lib/poll-core.mjs';
+import { runPoll, sweepStep, trendStep, trendLastFull, TREND_RULES } from '../lib/poll-core.mjs';
 import { blobs, sinceNow } from '../lib/common.mjs';
 
 export default async (req, context) => {
@@ -23,7 +23,7 @@ export default async (req, context) => {
       const dueDaily = hr >= 3 && hr < 6 && (!sw.doneAt || Date.now() - Date.parse(sw.doneAt) > 20 * 3600e3);
       // v0.70: the key stats' trend, built from NTSB when missing and each year from 01-Feb for the year just ended
       const tr = await B.get('trend');
-      if (!tr || tr.last < trendLastFull()) {
+      if (!tr || tr.last < trendLastFull() || tr.rules !== TREND_RULES) {
         const t0 = Date.now();
         while (Date.now() - t0 < 18e3) { const r = await trendStep(context); if (r.done || r.busy) break; }
         return;

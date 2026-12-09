@@ -24,8 +24,8 @@
 // schema (2 = v0.51 accounts) · backup-v1 (profiles as they were before the v0.51 migration) · codemap {old code: id}
 
 import { rowsOf, SEVS } from '../lib/common.mjs';
-import { ntsbGet, blobs, json, page, apiUrl, unsubUrl, manageUrl, casesForTail, caseByNumber, slimCase, tailKey, sendEmail, emailReady, APP_URL, sinceNow, fmtDate } from '../lib/common.mjs';
-import { runPoll, sweepStep, trendStep, trendLastFull } from '../lib/poll-core.mjs';
+import { blobs, json, page, apiUrl, unsubUrl, manageUrl, casesForTail, caseByNumber, slimCase, tailKey, sendEmail, emailReady, APP_URL, sinceNow, fmtDate } from '../lib/common.mjs';
+import { runPoll, sweepStep, trendStep, trendLastFull, TREND_RULES } from '../lib/poll-core.mjs';
 import { buildPing } from '../lib/ping-email.mjs';
 import { prelimId, stateCode, noticesFromCsv } from '../lib/faa-prelim.mjs';
 import { family } from '../lib/common.mjs';
@@ -217,29 +217,9 @@ export default async (req, context) => {
     // v0.70: the key stats' trend (built from NTSB by trendStep); the page builds it piece by piece when there's none
     if (op === 'trend') {
       const t = await B.get('trend');
-      if (t && t.last >= trendLastFull()) return json(200, { trend: t }, { 'Cache-Control': 'no-store' });
+      if (t && t.last >= trendLastFull() && t.rules === TREND_RULES) return json(200, { trend: t }, { 'Cache-Control': 'no-store' });
       const b = await B.get('trend-build');
       return json(200, { trend: null, old: t || null, next: b ? b.next : null, last: trendLastFull() }, { 'Cache-Control': 'no-store' });
-    }
-    // v0.70 diagnostic: how NTSB's date-range list answers for one month (counts only)
-    if (op === 'trend-probe') {
-      const y = +url.searchParams.get('y'), m = +url.searchParams.get('m'), days = +(url.searchParams.get('d') || 0);
-      const mm = String(m).padStart(2, '0'), last = days || new Date(Date.UTC(y, m, 0)).getUTCDate();
-      const t0 = Date.now();
-      try {
-        const r = await ntsbGet('https://api.ntsb.gov/public/api/Common/v2/GetCasesByDateRange/', { startDate: `${mm}/01/${y}`, endDate: `${mm}/${String(last).padStart(2, '0')}/${y}`, mode: 'aviation' }, 8000);
-        return json(200, { y, m, days: last, n: r.length, ms: Date.now() - t0, types: [...new Set(r.map(c => c.eventType))].slice(0, 5) }, { 'Cache-Control': 'no-store' });
-      } catch (e) { return json(200, { y, m, days: last, error: e.message, ms: Date.now() - t0 }, { 'Cache-Control': 'no-store' }); }
-    }
-    // v0.70 diagnostic: NTSB's field names for one case (keys, and values of operation/Part-like fields only)
-    if (op === 'case-keys') {
-      const rc = (await caseByNumber(url.searchParams.get('n') || '').catch(() => []))[0];
-      if (!rc) return json(200, { error: 'no case' });
-      const pick = o => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => /far|part|regul|oper|flight|purpose|engine|numberof/i.test(k) && typeof v !== 'object'));
-      const ac = (rc.aircrafts || [])[0] || {};
-      return json(200, { caseKeys: Object.keys(rc), aircraftKeys: Object.keys(ac), casePick: pick(rc), aircraftPick: pick(ac),
-        engineKeys: Object.keys(((ac.engines || [])[0]) || {}), operatingCertificates: ac.operatingCertificates, operatorScopes: ac.operatorScopes,
-        ownerOperators: ac.ownerOperators, caseScalars: Object.fromEntries(Object.entries(rc).filter(([k, v]) => v == null || typeof v !== 'object').map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 40) : v])) }, { 'Cache-Control': 'no-store' });
     }
     if (op === 'trend-step') {
       try { return json(200, await trendStep(context), { 'Cache-Control': 'no-store' }); }
