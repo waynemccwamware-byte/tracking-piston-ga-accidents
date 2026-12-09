@@ -223,7 +223,7 @@ export default async (req, context) => {
     }
     if (op === 'trend-step') {
       try { return json(200, await trendStep(context), { 'Cache-Control': 'no-store' }); }
-      catch (e) { return json(502, { error: e.message }); }
+      catch (e) { return json(200, { error: e.message }, { 'Cache-Control': 'no-store' }); }   // 200 so the page and tools see why
     }
 
     // v0.68: Check NTSB now's full check, one ~5 s piece per call; the page calls again until done (see sweepStep)

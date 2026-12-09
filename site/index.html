@@ -808,7 +808,7 @@ async function loadTrend() {
       const s = await r.json().catch(() => ({}));
       if (s.done) break;
       if (s.next) $('kcSvg').innerHTML = `<span class="kc-wait">Building the trend from NTSB data: ${s.next.slice(0, 4)} of ${String(s.to || d.last).slice(0, 4)}…</span>`;
-      if (s.busy || !r.ok) await new Promise(ok => setTimeout(ok, 3000));
+      if (s.busy || s.error || !r.ok) await new Promise(ok => setTimeout(ok, 3000));
     }
     const d2 = await (await fetch(API + '?op=trend', { cache: 'no-store' })).json();
     if (!d2.trend) throw new Error('trend not built');
