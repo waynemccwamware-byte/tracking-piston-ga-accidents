@@ -412,12 +412,15 @@ export async function sweepStep(context, { budgetMs = 4500, start = false, minGa
 // blob "trend" = {source, builtAt, from, last, years: {S: {year: fatal}, T: {...}}, acc: {year: all accidents}, qshare}.
 // Driven by the page (op=trend-step) when no current trend exists, and yearly by poll.mjs (from 01-Feb, for the
 // year just ended). One step at a time (lock "trend-lock").
-export const TREND_FROM = 2008;
+export const TREND_FROM = 2009;   // NTSB changed its data collection in 2009 (Wayne); Jan-2008 answers 500 anyway
 export const trendLastFull = () => { const n = new Date(), y = n.getUTCFullYear(); return n.getUTCMonth() >= 1 ? y - 1 : y - 2; };
-async function monthCases(y, m, ms) {
-  // one month of event dates; US and foreign aviation cases together run a few hundred a month, under the 1,000-case page
-  const mm = String(m).padStart(2, '0'), last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const r = await ntsbGet('https://api.ntsb.gov/public/api/Common/v2/GetCasesByDateRange/', { startDate: `${mm}/01/${y}`, endDate: `${mm}/${last}/${y}`, mode: 'aviation' }, ms);
+// One month (or one week of it, wk 0-3) of event dates. US and foreign aviation cases run ~100-250 a month, under
+// NTSB's 1,000-case page. ~3 s a call (probed 08-Dec-2026).
+async function monthCases(y, m, ms, wk = null) {
+  const mm = String(m).padStart(2, '0'), end = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const d0 = wk == null ? 1 : wk * 7 + 1, d1 = wk == null || wk === 3 ? end : wk * 7 + 7;
+  const r = await ntsbGet('https://api.ntsb.gov/public/api/Common/v2/GetCasesByDateRange/',
+    { startDate: `${mm}/${String(d0).padStart(2, '0')}/${y}`, endDate: `${mm}/${String(d1).padStart(2, '0')}/${y}`, mode: 'aviation' }, ms);
   if (r.length >= 1000) throw new Error(`NTSB returned a full page for ${y}-${mm}; the trend needs paging`);
   return r;
 }
@@ -432,22 +435,35 @@ export async function trendStep(context, { budgetMs = 4000, force = false } = {}
   await B.set('trend-lock', { at: Date.now() });
   try {
     let b = (await B.get('trend-build')) || null;
-    if (!b || b.to !== `${last}-12` || force && !b.forced) b = { next: `${TREND_FROM}-01`, to: `${last}-12`, y: {}, forced: !!force };
+    if (!b || b.to !== `${last}-12` || b.from !== TREND_FROM || force && !b.forced) b = { from: TREND_FROM, next: `${TREND_FROM}-01`, to: `${last}-12`, y: {}, forced: !!force };
     const t0 = Date.now();
+    // A month NTSB fails twice (Jan-2008 answered 500, 08-Dec-2026) is read a week at a time; a week that fails
+    // twice is skipped and listed in gaps (shown in the chart's note).
+    b.fails = b.fails || {}; b.gaps = b.gaps || [];
     while (b.next <= b.to && Date.now() - t0 < budgetMs) {
       const [y, m] = b.next.split('-').map(Number);
-      const raw = await monthCases(y, m, 6000);
+      const key = b.wk == null ? b.next : `${b.next} wk${b.wk + 1}`;
+      let raw;
+      try { raw = await monthCases(y, m, 6000, b.wk); }
+      catch (e) {
+        b.fails[key] = (b.fails[key] || 0) + 1;
+        if (b.fails[key] < 2) break;                                  // try again next step
+        if (b.wk == null) { b.wk = 0; break; }                        // read this month a week at a time
+        b.gaps.push(key); raw = [];                                   // give up on this week
+      }
       const Y = b.y[y] = b.y[y] || { S: 0, T: 0, A: 0, q: [0, 0, 0, 0] };
-      const seen = new Set();
+      b.seen = b.seen || {};
       for (const rc of raw) {
         const c = slimCase(rc);
-        if (!c.ntsb || seen.has(c.ntsb) || !US(c.country) || (c.mode && !/aviation/i.test(c.mode)) || !isPiston(c)) continue;
+        if (!c.ntsb || b.seen[c.ntsb] || !US(c.country) || (c.mode && !/aviation/i.test(c.mode)) || !isPiston(c)) continue;
         if (c.type && !/accident/i.test(c.type)) continue;
         if (notPart91(c) || !c.date.startsWith(b.next)) continue;
-        seen.add(c.ntsb);
+        b.seen[c.ntsb] = 1;
         Y.A++;
         if (c.fatal > 0) { if (isTwin(c)) Y.T++; else Y.S++; Y.q[Math.floor((m - 1) / 3)]++; }
       }
+      if (b.wk != null && b.wk < 3) { b.wk++; continue; }
+      b.wk = null; b.seen = {};
       b.next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
     }
     if (b.next > b.to) {
@@ -456,13 +472,13 @@ export async function trendStep(context, { budgetMs = 4000, force = false } = {}
       const shares = [];
       for (let y = last - 9; y <= last; y++) { const Y = b.y[y]; const n = Y ? Y.q.reduce((a, v) => a + v, 0) : 0; if (n) shares.push(Y.q.map(v => v / n)); }
       const qshare = [0, 1, 2, 3].map(q => Math.round(shares.reduce((a, s) => a + s[q], 0) / shares.length * 1e4) / 1e4);
-      const t = { source: 'NTSB Public API (GetCasesByDateRange), this app\'s piston test, US, Part 91, accidents', builtAt: new Date().toISOString(), from: TREND_FROM, last, years, acc, qshare };
+      const t = { source: 'NTSB Public API (GetCasesByDateRange), this app\'s piston test, US, Part 91, accidents', builtAt: new Date().toISOString(), from: TREND_FROM, last, years, acc, qshare, gaps: b.gaps };
       await B.set('trend', t);
       await B.del('trend-build');
       return { done: true, last, builtAt: t.builtAt };
     }
     await B.set('trend-build', b);
-    return { done: false, next: b.next, from: `${TREND_FROM}-01`, to: b.to };
+    return { done: false, next: b.next, wk: b.wk, from: `${TREND_FROM}-01`, to: b.to, fails: Object.keys(b.fails).length, gaps: b.gaps };
   } finally { await B.set('trend-lock', { at: 0 }); }
 }
 

@@ -831,14 +831,14 @@ function drawStats2() {
   const filling = fillingYear(y);
   let foot = `Every US ${SCOPE_NAME[st.scope]} airplane in the list below, every make and homebuilts included, flying Part 91 (a case NTSB hasn't given a Part yet counts); twins by NTSB's engine count. NTSB accidents only (incidents and PRELIM entries left out), by event date, whatever the list's filters are set to. NTSB lists cases days after they happen, so recent numbers run low. GA Accident Stats covers selected makes only, so its numbers are lower.`;
   if (filling) foot += ` Still filling in accidents before ${dmy(d.coveredFrom)} (it finishes within minutes), so these numbers will rise; the chart shows once it's done.`;
-  else if (TREND) foot += ` Chart: the 3-year average of fatal accidents a year, counted the same way from the NTSB's own data (built ${dmy(TREND.builtAt)}, ${TREND.from}–${TREND.last}); dots: ${y}'s fatal accidents by quarter, each turned into a yearly pace allowing for the season (a quarter's count ÷ that quarter's average share of a year's fatal accidents, ${TREND.qshare.map((v, i) => 'Q' + (i + 1) + ' ' + Math.round(v * 100) + '%').join(', ')}, ${Object.keys(TREND.years.S).slice(-10)[0]}–${Object.keys(TREND.years.S).slice(-1)[0]}). A solid dot is a quarter that ended at least ${LAG} days ago; an open dot is a quarter still under way or still being listed by NTSB, paced from the part counted so far (to ${dmy(w.cut)}), so it can swing a lot.`;
+  else if (TREND) foot += ` Chart: the 3-year average of fatal accidents a year, counted the same way from the NTSB's own data (built ${dmy(TREND.builtAt)}, ${TREND.from}–${TREND.last}${TREND.gaps && TREND.gaps.length ? '; NTSB could not supply ' + TREND.gaps.join(', ') : ''}); dots: ${y}'s fatal accidents by quarter, each turned into a yearly pace allowing for the season (a quarter's count ÷ that quarter's average share of a year's fatal accidents, ${TREND.qshare.map((v, i) => 'Q' + (i + 1) + ' ' + Math.round(v * 100) + '%').join(', ')}, ${Object.keys(TREND.years.S).slice(-10)[0]}–${Object.keys(TREND.years.S).slice(-1)[0]}). A solid dot is a quarter that ended at least ${LAG} days ago; an open dot is a quarter still under way or still being listed by NTSB, paced from the part counted so far (to ${dmy(w.cut)}), so it can swing a lot.`;
   $('ksFoot').textContent = foot;
   $('kstats').hidden = false;
   if (TREND) drawKChart(filling);
 }
 
 // v0.33 (Wayne, 26-Nov-2026): fatal accidents a year, 3-year average to the last full year (from v0.70 the NTSB's own
-// data, 2008 on, so the line starts 2010), and the selected year's quarters as dots at a seasonally adjusted yearly pace. Y axis from 0. The selected
+// data, 2009 on, so the line starts 2011), and the selected year's quarters as dots at a seasonally adjusted yearly pace. Y axis from 0. The selected
 // year gets about a fifth of the width so its four dots don't pile up. Inline SVG, no library.
 function drawKChart(filling) {
   if (filling) { $('kcSvg').innerHTML = '<span class="kc-wait">Chart once the year is filled in.</span>'; $('kcLeg').textContent = ''; return; }

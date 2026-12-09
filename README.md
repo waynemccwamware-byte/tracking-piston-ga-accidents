@@ -99,11 +99,11 @@ All pistons / All singles / All twins (remembered). From v0.70 (Wayne, 08-Dec-20
 airplane in the list, every make and homebuilts included, Part 91 (blank Part counts); twins by NTSB's engine count
 (else GA Accident Stats' twin families). Before v0.70 they counted only GA Accident Stats' listed types, which was
 about 60% of AOPA's non-commercial fixed-wing fatal count. Two numbers (fatal accidents, accidents) and a small chart
-of fatal accidents a year: the 3-year average from 2010 to the last full year and the selected year's quarters as
+of fatal accidents a year: the 3-year average from 2011 to the last full year and the selected year's quarters as
 dots at a seasonally adjusted yearly pace (count ÷ the quarter's average share of a year's fatal accidents, last ten
 full years); solid once a quarter ended 14+ days ago, open while it's under way. Y axis from 0; the selected year
 gets ~a fifth of the width. No "better/worse than trend" text for now (Wayne, 26-Nov-2026).
-The trend is blob `trend` (`years.S` / `years.T` fatal accidents a year 2008 on, `acc` all accidents, `qshare`),
+The trend is blob `trend` (`years.S` / `years.T` fatal accidents a year 2009 on (NTSB changed its data collection in 2009), `acc` all accidents, `qshare`),
 built by poll-core.mjs `trendStep` from the NTSB API (GetCasesByDateRange, a month per step) with the app's own
 rules. Built automatically by the scheduler each year from 01-Feb for the year just ended, and by the page (op=trend /
 op=trend-step) if none exists. No January rebuild by hand any more.
