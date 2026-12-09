@@ -231,6 +231,15 @@ export default async (req, context) => {
         return json(200, { y, m, days: last, n: r.length, ms: Date.now() - t0, types: [...new Set(r.map(c => c.eventType))].slice(0, 5) }, { 'Cache-Control': 'no-store' });
       } catch (e) { return json(200, { y, m, days: last, error: e.message, ms: Date.now() - t0 }, { 'Cache-Control': 'no-store' }); }
     }
+    // v0.70 diagnostic: NTSB's field names for one case (keys, and values of operation/Part-like fields only)
+    if (op === 'case-keys') {
+      const rc = (await caseByNumber(url.searchParams.get('n') || '').catch(() => []))[0];
+      if (!rc) return json(200, { error: 'no case' });
+      const pick = o => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => /far|part|regul|oper|flight|purpose|engine|numberof/i.test(k) && typeof v !== 'object'));
+      const ac = (rc.aircrafts || [])[0] || {};
+      return json(200, { caseKeys: Object.keys(rc), aircraftKeys: Object.keys(ac), casePick: pick(rc), aircraftPick: pick(ac),
+        engineKeys: Object.keys(((ac.engines || [])[0]) || {}) }, { 'Cache-Control': 'no-store' });
+    }
     if (op === 'trend-step') {
       try { return json(200, await trendStep(context), { 'Cache-Control': 'no-store' }); }
       catch (e) { return json(200, { error: e.message }, { 'Cache-Control': 'no-store' }); }   // 200 so the page and tools see why
