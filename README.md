@@ -107,6 +107,10 @@ The trend is blob `trend` (`years.S` / `years.T` fatal accidents a year 2009 on 
 built by poll-core.mjs `trendStep` from the NTSB API (GetCasesByDateRange, a month per step) with the app's own
 rules. Built automatically by the scheduler each year from 01-Feb for the year just ended, and by the page (op=trend /
 op=trend-step) if none exists. No January rebuild by hand any more.
+The Part comes from NTSB's ownerOperators[].regulationFlightConductedUnder and the engine count from
+aircraftNumberOfEngines (v0.70; before that the Part was read from a field NTSB never fills, so Part 135/137
+accidents were counted). Cross-check 08-Dec-2026: fatal accidents 146 (2022), 143 (2023), 127 (2024), about 92% of
+AOPA McSpadden non-commercial fixed-wing (157, 156, 139), same 11% drop 2023 to 2024.
 
 ## Forgot my code (v0.48, 03-Dec-2026) — superseded by v0.51 below
 
