@@ -146,8 +146,10 @@ export function slimCase(c, tail) {
     mkey: typeof c.mKey === 'number' ? c.mKey : null,
     type: str(c.eventType),
     date: str(c.eventDate).slice(0, 10),
-    // v0.72: NTSB's event time (HH:MM) when it gives one, for the ADS-B track window (site/tracks.mjs)
-    evt: (/T(\d{2}:\d{2})/.exec(str(c.eventDate)) || [])[1] || '',
+    // v0.72: the accident's UTC instant, for the ADS-B track window (site/tracks.mjs). NTSB gives eventTimeUtc
+    // (HH:MM:SS) and eventTimeUtcOffsetHours; eventDate + eventTimeUtc is the UTC instant (read on CEN27FA048,
+    // WPR27FA039 and CEN27LA005, 14-Dec-2026: only that reading agrees with the offsets for evening accidents).
+    utc: /^\d{2}:\d{2}/.test(str(c.eventTimeUtc)) ? `${str(c.eventDate).slice(0, 10)}T${str(c.eventTimeUtc).slice(0, 5)}Z` : '',
     city: str(c.eventCity), st: str(c.eventStateOrRegion), country: str(c.eventCountry),
     status: str(c.completionStatus),
     profile: str(c.publishProfile),

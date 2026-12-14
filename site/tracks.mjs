@@ -5,7 +5,8 @@
 //   icao=<hex> selects the plane (preferred over reg=, which loads more slowly); showTrace=YYYY-MM-DD shows the
 //   trace for one UTC date; startTime / endTime = HH:MM:SS (UTC) trim it. One link shows one UTC date, so a
 //   window over two or three UTC dates gets one link per date.
-// Window (Wayne): the accident time ±12 h when NTSB gives a time, else the whole local event date ±12 h.
+// Window (Wayne): the accident time ±12 h when NTSB gives one (c.utc, from eventTimeUtc), else the event date in the
+//   state's time zone ±12 h (FAA prelim entries; NTSB cases without a time).
 // FlightAware: flightaware.com/live/flight/<N-number>/history lists the aircraft's legs (checked 14-Dec-2026;
 //   signed-out visitors see 14 days, free Basic accounts 3 months). It can't open at a date.
 
@@ -59,16 +60,16 @@ const H = 3600e3, DAY = 24 * H;
 const hms = ms => new Date(ms).toISOString().slice(11, 19);
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// c: {reg, date 'YYYY-MM-DD' (local event date), st, evt 'HH:MM' (local event time, when NTSB gives one)}
+// c: {reg, date 'YYYY-MM-DD', st, utc 'YYYY-MM-DDTHH:MMZ' (when NTSB gives the time)}
 // -> { hex, adsbx: [{day:'21-Nov', url}], fa: url, timed: bool } or null
 export function trackLinks(c) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(c && c.date || '');
   if (!m || !c.reg) return null;
-  const tz = tzOf(c.st), tm = /^(\d{2}):(\d{2})$/.exec(c.evt || '');
-  const timed = !!tm && c.evt !== '00:00';
+  const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(c.utc || '') ? Date.parse(c.utc) : NaN;
+  const timed = isFinite(at);
   let from, to;
-  if (timed) { const at = zoned(+m[1], +m[2], +m[3], +tm[1], +tm[2], tz); from = at - 12 * H; to = at + 12 * H; }
-  else { const d0 = zoned(+m[1], +m[2], +m[3], 0, 0, tz), d1 = zoned(+m[1], +m[2], +m[3] + 1, 0, 0, tz); from = d0 - 12 * H; to = d1 + 12 * H; }
+  if (timed) { from = at - 12 * H; to = at + 12 * H; }
+  else { const tz = tzOf(c.st), d0 = zoned(+m[1], +m[2], +m[3], 0, 0, tz), d1 = zoned(+m[1], +m[2], +m[3] + 1, 0, 0, tz); from = d0 - 12 * H; to = d1 + 12 * H; }
   const hex = n2hex(c.reg);
   const adsbx = [];
   if (hex) {
