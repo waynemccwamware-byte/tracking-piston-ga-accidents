@@ -146,6 +146,8 @@ export function slimCase(c, tail) {
     mkey: typeof c.mKey === 'number' ? c.mKey : null,
     type: str(c.eventType),
     date: str(c.eventDate).slice(0, 10),
+    // v0.72: NTSB's event time (HH:MM) when it gives one, for the ADS-B track window (site/tracks.mjs)
+    evt: (/T(\d{2}:\d{2})/.exec(str(c.eventDate)) || [])[1] || '',
     city: str(c.eventCity), st: str(c.eventStateOrRegion), country: str(c.eventCountry),
     status: str(c.completionStatus),
     profile: str(c.publishProfile),
