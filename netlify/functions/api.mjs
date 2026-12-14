@@ -193,6 +193,12 @@ export default async (req, context) => {
       return json(200, { tail: t, cases: list });
     }
 
+    if (op === 'rawtime') {   // TEMP preview-only probe (v0.72): which NTSB fields carry a date or time
+      const rc = (await caseByNumber(String(url.searchParams.get('n') || '')).catch(() => []))[0] || {};
+      const out = {}; const walk = (o, pre) => { if (!o || typeof o !== 'object') return; for (const [k, v] of Object.entries(o)) {
+        if (v && typeof v === 'object') walk(v, pre + k + '.'); else if (/date|time|hour/i.test(k)) out[pre + k] = v; } };
+      walk(rc, ''); return json(200, out, { 'Cache-Control': 'no-store' });
+    }
     if (op === 'case') {
       const n = String(url.searchParams.get('n') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 14);
       if (!n) return json(400, { error: 'No case number' });
