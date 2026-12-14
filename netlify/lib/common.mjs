@@ -132,6 +132,11 @@ export const tailKey = s => { let t = String(s || '').toUpperCase().replace(/[\s
 
 // Same field names as GA Accident Stats ntsb-tail.mjs (read from live answers 22-Nov-2026), plus the
 // aircraft category and engine fields used by isPiston() when NTSB supplies them.
+function localDate(c) {
+  const d = str(c.eventDate).slice(0, 10), t = str(c.eventTimeUtc), off = c.eventTimeUtcOffsetHours;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^\d{2}:\d{2}/.test(t) || typeof off !== 'number' || !isFinite(off) || Math.abs(off) > 14) return d;
+  return new Date(Date.parse(`${d}T${t.slice(0, 5)}Z`) + off * 3600e3).toISOString().slice(0, 10);
+}
 export function slimCase(c, tail) {
   const acs = Array.isArray(c.aircrafts) ? c.aircrafts : [];
   const ac = (tail && acs.find(a => tailKey(a.aircraftRegistrationNumber) === tail)) || acs[0] || {};
@@ -145,7 +150,13 @@ export function slimCase(c, tail) {
     ntsb: str(c.ntsbNumber),
     mkey: typeof c.mKey === 'number' ? c.mKey : null,
     type: str(c.eventType),
-    date: str(c.eventDate).slice(0, 10),
+    // v0.73 (Wayne, 14-Dec-2026): the local event date. NTSB's eventDate is the UTC date (an evening accident shows a
+    // day late, e.g. N7217P: 16-Nov 02:17Z = 15-Nov 19:17 MST), so shift by eventTimeUtcOffsetHours when NTSB gives it.
+    date: localDate(c),
+    // v0.72: the accident's UTC instant, for the ADS-B track window (site/tracks.mjs). NTSB gives eventTimeUtc
+    // (HH:MM:SS) and eventTimeUtcOffsetHours; eventDate + eventTimeUtc is the UTC instant (read on CEN27FA048,
+    // WPR27FA039 and CEN27LA005, 14-Dec-2026: only that reading agrees with the offsets for evening accidents).
+    utc: /^\d{2}:\d{2}/.test(str(c.eventTimeUtc)) ? `${str(c.eventDate).slice(0, 10)}T${str(c.eventTimeUtc).slice(0, 5)}Z` : '',
     city: str(c.eventCity), st: str(c.eventStateOrRegion), country: str(c.eventCountry),
     status: str(c.completionStatus),
     profile: str(c.publishProfile),

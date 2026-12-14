@@ -132,6 +132,9 @@ input.mono::placeholder{ text-transform:none; }
 .watch-btn{ all:unset; cursor:pointer; color:var(--text-muted); font-size:12px; border:1px solid var(--bezel-hi); border-radius:12px; padding:2px 9px; }
 .watch-btn:hover{ color:var(--amber); border-color:var(--amber); }
 .watch-btn[aria-pressed="true"]{ color:var(--amber); border-color:var(--amber-dim); background:rgba(245,166,35,.08); }
+.trk{ margin-top:5px; font-size:11.5px; color:var(--text-muted); line-height:1.5; }
+.trk a{ color:var(--text-muted); text-decoration:none; border-bottom:1px dotted var(--text-muted); }
+.trk a:hover{ color:var(--amber); border-bottom-color:var(--amber); }
 .hist{ margin-top:6px; padding-top:6px; border-top:1px dashed var(--bezel); font-size:12px; color:var(--text-secondary, #aab2be); line-height:1.45; }
 .hist .sm{ font-size:12px; }
 .hist .hrow{ margin-top:4px; }
@@ -508,7 +511,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.71</span>
+    <span class="ver mono">v0.73</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -938,6 +941,19 @@ const watching = c => WL.some(w => (w.kind === 'case' && w.id === c.ntsb) || (w.
 // so a watched case opens to the same NTSB case page / report PDF / docket / FAA Registry / earlier cases as in Recent.
 // v0.20: NTSB first (Wayne, 26-Nov-2026). NTSB's own case page has the narrative, status, report and docket for
 // every case; its "View Report" is the same GenerateNewestReport PDF (checked on CEN27LA008 and CEN27LA050, 26-Nov-2026).
+// v0.72 (Wayne, 14-Dec-2026): public ADS-B track links under the formal ones, subdued (gray): ADS-B Exchange for the
+// accident time ±12 h (or the local event date ±12 h when NTSB gives no time), one link per UTC date, and FlightAware's
+// history for the N-number. Built in site/tracks.mjs, which the ping emails use too.
+let TRK = null;
+import('./tracks.mjs').then(m => { TRK = m; render(); drawWatches(); }).catch(() => {});
+function trackLine(c) {
+  const t = TRK && c.reg ? TRK.trackLinks(c) : null;
+  if (!t) return '';
+  const tip = t.timed ? 'NTSB event time ±12 hours' : 'the local event date ±12 hours (NTSB gives no time yet)';
+  const ax = t.adsbx.map(a => `<a href="${a.url}" target="_blank" rel="noopener">${a.day}</a>`).join(' · ');
+  return `<div class="trk" title="Public ADS-B data, not an NTSB or FAA source; tracks can have gaps, especially low or on 978 MHz UAT">Public flight tracks (unofficial):
+    ${ax ? `ADS-B Exchange ${ax} <span title="${tip}">(UTC)</span> · ` : ''}<a href="${t.fa}" target="_blank" rel="noopener">FlightAware history</a></div>`;
+}
 const caseLinks = c => [
   c.ntsb ? `<a href="${caseUrl(c)}" target="_blank" rel="noopener">NTSB case page</a>` : '',
   reportLabel(c) ? `<a href="${pdf(c)}" target="_blank" rel="noopener">${reportLabel(c)}</a>` : '',
@@ -961,6 +977,7 @@ function caseRecord(c, { attrs = '', hl = false, buttons = '', after = '' } = {}
     ${c.pc ? `<div class="pc"><b>NTSB probable cause:</b> ${esc(c.pc)}</div>` : ''}
     ${histDiv(c)}
     <div class="acc-links">${caseLinks(c)}${buttons}</div>
+    ${trackLine(c)}
     ${after}
   </div>`;
 }
@@ -1042,6 +1059,7 @@ function prelimRow(c) {
     ${plWhat(c)}<div class="acc-meta"><span class="prelim-note">${src}. NTSB hasn't listed this accident yet; preliminary and subject to change.</span>${c.fam && c.fam !== c.model ? '<br>' + esc(c.fam) : ''}</div>
     ${histDiv(c)}
     <div class="acc-links">${links}<button class="watch-btn" type="button" data-close="${esc(c.ntsb)}">▴ Close</button>${P && P.owner ? `<button class="watch-btn" type="button" data-pldel="${esc(c.ntsb)}">Remove entry</button>` : ''}<button class="watch-btn" type="button" data-wtail="${esc(c.reg)}" aria-pressed="${tw}">${tw ? '★ Watching ' + esc(c.reg) : '☆ Watch ' + esc(c.reg)}</button></div>
+    ${trackLine(c)}
     ${tw && !pingsOn() ? NUDGE : ''}
   </div>`;
 }

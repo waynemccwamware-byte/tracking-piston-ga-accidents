@@ -9,6 +9,9 @@
 //   { kind: 'watch',  c, w, what }   w = the watch, what = describeChange() list
 //   { kind: 'upgrade', c, from }     v0.69: NTSB raised the injury level; from = what it said before
 import { APP_URL, fmtDate, injuryText, reportPdf } from './common.mjs';
+import { trackLinks } from '../../site/tracks.mjs';   // v0.72: the page's own copy, so both build the same links
+// v0.72 (Wayne, 14-Dec-2026): public ADS-B track links, shown subdued under the formal links
+const trk = x => { const t = trackLinks(x); return !t ? [] : [...t.adsbx.map(a => [`ADS-B Exchange ${a.day} (UTC)`, a.url]), ['FlightAware history', t.fa]]; };
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const caseUrl = c => `https://web.ntsb.gov/investigations/?ntsbnumber=${encodeURIComponent(c.ntsb)}`;
@@ -47,6 +50,7 @@ function rows(it) {
         ...(p.damage && !/unknown|none/.test(p.damage) ? [['Aircraft', p.damage]] : []),
         ['Source', `${p.src === 'FAA' ? 'FAA preliminary notice' : 'Prelim entry'}${p.entered ? ', entered ' + fmtDate(p.entered) : ''}. NTSB hasn't listed it yet; preliminary and subject to change.`]],
       links: [['Open in the app', appUrl(p.id)], p.reg ? ['FAA Registry', regUrl(p.reg)] : null].filter(Boolean),
+      trk: trk({ reg: p.reg, date: p.date, st: p.st }),
     };
   }
   const c = it.c;
@@ -66,7 +70,7 @@ function rows(it) {
     c.docket && c.mkey ? ['NTSB docket', `https://data.ntsb.gov/Docket?ProjectID=${c.mkey}`] : null,
     c.reg ? ['FAA Registry', regUrl(c.reg)] : null,
     ['Open in the app', appUrl(c.ntsb)]].filter(Boolean);
-  return { top: `${fmtDate(c.date)} · ${c.city}${c.st ? ', ' + c.st : ''}`, lines, links };
+  return { top: `${fmtDate(c.date)} · ${c.city}${c.st ? ', ' + c.st : ''}`, lines, links, trk: trk(c) };
 }
 
 export function buildPing(items, { unsub = '', manage = '', test = false, settings = [] } = {}) {
@@ -90,6 +94,7 @@ export function buildPing(items, { unsub = '', manage = '', test = false, settin
     tx.push(`${items.length > 1 ? (i + 1) + '. ' : ''}${h.tag.toUpperCase()}: ${h.ac} ${h.reg}`, r.top);
     r.lines.forEach(([k, v]) => tx.push(`${k}: ${v}`));
     r.links.forEach(([k, v]) => tx.push(`${k}: ${v}`));
+    if (r.trk && r.trk.length) { tx.push('Public flight tracks (unofficial, not NTSB):'); r.trk.forEach(([k, v]) => tx.push(`  ${k}: ${v}`)); }
     tx.push('');
   });
   tx.push('--', `Tracking Piston GA Accidents (GeezerGeek Pilot). Manage my pings: ${manage || APP_URL}`);
@@ -105,7 +110,8 @@ export function buildPing(items, { unsub = '', manage = '', test = false, settin
 <tr><td style="padding:0 14px 6px"><table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%">${r.lines.map(([k, v]) =>
       `<tr><td valign="top" style="padding:3px 10px 3px 0;font:12.5px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#5b6675;white-space:nowrap">${esc(k)}</td><td style="padding:3px 0;font:13px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1d232b">${esc(v)}</td></tr>`).join('')}</table></td></tr>
 <tr><td style="padding:4px 14px 12px;font:13px/1.8 -apple-system,Segoe UI,Helvetica,Arial,sans-serif">${r.links.map(([k, v]) => `<a href="${esc(v)}" style="color:#0b7a72;text-decoration:none;margin-right:14px;white-space:nowrap">${esc(k)} →</a>`).join(' ')}</td></tr>
-</table>`;
+${r.trk && r.trk.length ? `<tr><td style="padding:0 14px 12px;font:12px/1.7 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#7a8594">Public flight tracks (unofficial, not NTSB): ${r.trk.map(([k, v]) => `<a href="${esc(v)}" style="color:#7a8594;text-decoration:underline;margin-right:10px;white-space:nowrap">${esc(k)}</a>`).join(' ')}</td></tr>
+` : ''}</table>`;
   };
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head>
 <body style="margin:0;padding:0;background:#f2f4f7"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f4f7"><tr><td align="center" style="padding:16px 10px">
