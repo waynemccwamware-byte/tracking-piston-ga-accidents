@@ -220,12 +220,19 @@ input.mono::placeholder{ text-transform:none; }
 .acc.prelim{ border-left-style:dashed; }
 .pl{ display:inline-block; flex:none; font-size:10.5px; font-weight:600; letter-spacing:.05em; line-height:1.4; padding:0 5px; border-radius:4px; border:1px solid var(--sev-serious); color:var(--sev-serious); margin-left:6px; vertical-align:1px; }
 .prelim-note{ color:var(--sev-serious); }
-.acc-line .x{ flex:none; color:var(--text-muted); font-size:11px; }
+.acc-line .x{ flex:none; color:var(--amber); font-size:11px; }   /* v0.71: chevrons amber (Wayne, 14-Dec-2026) */
 .acc-line.l2{ font-size:12px; color:var(--text-muted); margin-top:1px; }
 .empty{ font-size:12.5px; color:var(--text-muted); padding:10px 2px; }
 
 .wl{ display:flex; flex-direction:column; gap:6px; margin-top:8px; }
-.w{ display:flex; justify-content:space-between; gap:10px; align-items:flex-start; border:1px solid var(--bezel); border-radius:6px; padding:8px 10px; background:#151b23; font-size:12.5px; }
+.wl > .w{ border:1px solid var(--bezel); border-radius:6px; padding:8px 10px; background:#151b23; font-size:12.5px; }
+.w .wh{ display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+.w .wh[data-wopen]{ cursor:pointer; }
+.w .wt{ min-width:0; }
+.w .x{ color:var(--amber); font-size:11px; margin-left:6px; }
+.w .wb{ margin-top:8px; }
+.w .wb .acc{ background:#11161d; }
+.w .wb .hist .sm{ font-size:12px; color:inherit; margin-top:0; }
 .w .id{ font-family:'IBM Plex Mono',monospace; color:var(--amber); font-weight:500; }
 .w .sm{ font-size:11.5px; color:var(--text-muted); margin-top:2px; }
 .w.new{ border-color:var(--amber-dim); background:rgba(245,166,35,.06); }
@@ -501,7 +508,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.70</span>
+    <span class="ver mono">v0.71</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -927,6 +934,37 @@ function fillSelects() {
 
 const watching = c => WL.some(w => (w.kind === 'case' && w.id === c.ntsb) || (w.kind === 'tail' && w.tail === c.reg));
 
+// v0.71 (Wayne, 14-Dec-2026): one record view for an NTSB case, used by Recent accidents and the Watch list alike,
+// so a watched case opens to the same NTSB case page / report PDF / docket / FAA Registry / earlier cases as in Recent.
+// v0.20: NTSB first (Wayne, 26-Nov-2026). NTSB's own case page has the narrative, status, report and docket for
+// every case; its "View Report" is the same GenerateNewestReport PDF (checked on CEN27LA008 and CEN27LA050, 26-Nov-2026).
+const caseLinks = c => [
+  c.ntsb ? `<a href="${caseUrl(c)}" target="_blank" rel="noopener">NTSB case page</a>` : '',
+  reportLabel(c) ? `<a href="${pdf(c)}" target="_blank" rel="noopener">${reportLabel(c)}</a>` : '',
+  c.docket && c.mkey ? `<a href="https://data.ntsb.gov/Docket?ProjectID=${c.mkey}" target="_blank" rel="noopener">NTSB docket</a>` : '',
+  c.reg ? `<a href="${reg(c.reg)}" target="_blank" rel="noopener">FAA Registry</a>` : '',
+].filter(Boolean).join('');
+function caseShort(c, { attrs = '', hl = false, star = false } = {}) {
+  const sev = sevOf(c), loc = [c.city, c.st].filter(Boolean).join(', ');
+  return `<div class="acc short ${sev}${hl ? ' hl' : ''}" ${attrs} title="Tap to open the full record">
+    <div class="acc-line"><span class="d">${dmy(c.date)}</span><span class="r">${esc(c.reg)}</span><span class="t">${esc(c.make)} ${esc(c.model)}</span>${star ? '<span class="w">★</span>' : ''}<span class="x">▾</span></div>
+    <div class="acc-line l2"><span class="t"><span class="inj ${sev}">${injText(c)}</span>${loc ? ' · ' + esc(loc) : ''}${c.def ? ' · ' + esc(c.def) : ''}</span></div></div>`;
+}
+function caseRecord(c, { attrs = '', hl = false, buttons = '', after = '' } = {}) {
+  const sev = sevOf(c), loc = [c.city, c.st].filter(Boolean).join(', ');
+  const meta = [c.fam && c.fam !== c.model ? c.fam : '', c.yb ? 'built ' + c.yb : '', c.damage ? c.damage.toLowerCase() + ' damage' : '', c.phase, c.def].filter(Boolean).join(' · ');
+  const statusTxt = c.status ? `NTSB ${esc(c.ntsb)} · ${esc(c.status)}${c.reportDate ? ' · report ' + dmy(c.reportDate) : ''}` : `NTSB ${esc(c.ntsb)}`;
+  return `<div class="acc ${sev}${hl ? ' hl' : ''}" ${attrs}>
+    <div class="acc-top"><span class="acc-ac">${esc(c.make)} ${esc(c.model)}<span class="reg">${esc(c.reg)}</span></span><span class="acc-date">${dmy(c.date)}</span></div>
+    <div class="acc-mid"><span class="inj ${sev}">${injText(c)}</span>${loc ? ' · ' + esc(loc) : ''}</div>
+    <div class="acc-meta">${meta ? esc(meta) + '<br>' : ''}${statusTxt}</div>
+    ${c.pc ? `<div class="pc"><b>NTSB probable cause:</b> ${esc(c.pc)}</div>` : ''}
+    ${histDiv(c)}
+    <div class="acc-links">${caseLinks(c)}${buttons}</div>
+    ${after}
+  </div>`;
+}
+
 function render() {
   const q = st.q.trim().toUpperCase();
   const yr = String(st.year || new Date().getFullYear()), inYear = c => c.date.startsWith(yr + '-');
@@ -937,33 +975,12 @@ function render() {
     (!q || [c.reg, c.city, c.make, c.model, c.ntsb, c.fam].join(' ').toUpperCase().includes(q)));
   const rows = list.slice(0, st.shown).map(c => {
     if (c.prelim) return prelimRow(c);
-    const sev = sevOf(c);
-    const loc = [c.city, c.st].filter(Boolean).join(', ');
-    const meta = [c.fam && c.fam !== c.model ? c.fam : '', c.yb ? 'built ' + c.yb : '', c.damage ? c.damage.toLowerCase() + ' damage' : '', c.phase, c.def].filter(Boolean).join(' · ');
-    const statusTxt = c.status ? `NTSB ${esc(c.ntsb)} · ${esc(c.status)}${c.reportDate ? ' · report ' + dmy(c.reportDate) : ''}` : `NTSB ${esc(c.ntsb)}`;
-    // v0.20: NTSB first (Wayne, 26-Nov-2026). NTSB's own case page has the narrative, status, report and docket for
-    // every case; its "View Report" is the same GenerateNewestReport PDF (checked on CEN27LA008 and CEN27LA050, 26-Nov-2026).
-    const links = [
-      c.ntsb ? `<a href="${caseUrl(c)}" target="_blank" rel="noopener">NTSB case page</a>` : '',
-      reportLabel(c) ? `<a href="${pdf(c)}" target="_blank" rel="noopener">${reportLabel(c)}</a>` : '',
-      c.docket && c.mkey ? `<a href="https://data.ntsb.gov/Docket?ProjectID=${c.mkey}" target="_blank" rel="noopener">NTSB docket</a>` : '',
-      c.reg ? `<a href="${reg(c.reg)}" target="_blank" rel="noopener">FAA Registry</a>` : '',
-    ].filter(Boolean).join('');
-    const w = watching(c);
-    if (st.view === 'short' ? !st.open.has(c.ntsb) : st.open.has('-' + c.ntsb)) {
-      return `<div class="acc short ${sev}${c.ntsb === st.focus ? ' hl' : ''}" id="c-${esc(c.ntsb)}" data-open="${esc(c.ntsb)}" title="Tap to open the full record">
-        <div class="acc-line"><span class="d">${dmy(c.date)}</span><span class="r">${esc(c.reg)}</span><span class="t">${esc(c.make)} ${esc(c.model)}</span>${w ? '<span class="w">★</span>' : ''}<span class="x">▾</span></div>
-        <div class="acc-line l2"><span class="t"><span class="inj ${sev}">${injText(c)}</span>${loc ? ' · ' + esc(loc) : ''}${c.def ? ' · ' + esc(c.def) : ''}</span></div></div>`;
-    }
-    return `<div class="acc ${sev}${c.ntsb === st.focus ? ' hl' : ''}" id="c-${esc(c.ntsb)}">
-      <div class="acc-top"><span class="acc-ac">${esc(c.make)} ${esc(c.model)}<span class="reg">${esc(c.reg)}</span></span><span class="acc-date">${dmy(c.date)}</span></div>
-      <div class="acc-mid"><span class="inj ${sev}">${injText(c)}</span>${loc ? ' · ' + esc(loc) : ''}</div>
-      <div class="acc-meta">${meta ? esc(meta) + '<br>' : ''}${statusTxt}</div>
-      ${c.pc ? `<div class="pc"><b>NTSB probable cause:</b> ${esc(c.pc)}</div>` : ''}
-      ${histDiv(c)}
-      <div class="acc-links">${links}<button class="watch-btn" type="button" data-close="${esc(c.ntsb)}">▴ Close</button><button class="watch-btn" type="button" data-case="${esc(c.ntsb)}" data-tail="${esc(c.reg)}" aria-pressed="${w}">${w ? '★ Watching' : '☆ Watch'}</button></div>
-      ${w && !pingsOn() ? NUDGE : ''}
-    </div>`;
+    const w = watching(c), hl = c.ntsb === st.focus;
+    if (st.view === 'short' ? !st.open.has(c.ntsb) : st.open.has('-' + c.ntsb))
+      return caseShort(c, { attrs: `id="c-${esc(c.ntsb)}" data-open="${esc(c.ntsb)}"`, hl, star: w });
+    return caseRecord(c, { attrs: `id="c-${esc(c.ntsb)}"`, hl,
+      buttons: `<button class="watch-btn" type="button" data-close="${esc(c.ntsb)}">▴ Close</button><button class="watch-btn" type="button" data-case="${esc(c.ntsb)}" data-tail="${esc(c.reg)}" aria-pressed="${w}">${w ? '★ Watching' : '☆ Watch'}</button>`,
+      after: w && !pingsOn() ? NUDGE : '' });
   });
   $('list').innerHTML = rows.join('') || '<div class="empty">No accidents match.</div>';
   fillHist();
@@ -975,7 +992,7 @@ function render() {
 const HIST = new Map();
 const histDiv = c => c.reg && okTail(c.reg) ? `<div class="hist" data-hreg="${esc(c.reg)}" data-hself="${esc(c.prelim ? '' : c.ntsb)}" data-hdate="${esc(c.date)}"></div>` : '';
 function fillHist() {
-  document.querySelectorAll('#list .hist').forEach(el => {
+  document.querySelectorAll('#list .hist, #wl .hist').forEach(el => {
     const t = el.dataset.hreg, h = HIST.get(t);
     if (h === undefined) {
       el.innerHTML = `<span class="sm">Earlier NTSB cases for ${esc(t)}: checking…</span>`; HIST.set(t, null);
@@ -1153,7 +1170,7 @@ function drawChips() { rowPicks.forEach(r => { r.summary(); r.draw(); }); }
 // ------------------------------------------------------------ watch list
 // The list lives on this device (v0.3), so watching needs no profile: you follow it here, passively.
 // With an alert profile the same list is also kept on the server, which checks it hourly and pings you.
-// "New" means NTSB's record changed since you last tapped Seen on this device.
+// "New" means NTSB's record changed since you last opened that card on this device (v0.71; was a Seen button).
 let WL = (() => { try { const a = JSON.parse(LS.get('tpga-watches') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } })();
 const LIVE = new Map();   // watch key -> {fp, cases:[...]} or {err}
 const wkey = w => w.kind + ':' + w.id;
@@ -1185,37 +1202,57 @@ async function checkWatch(w) {
   } catch (e) { LIVE.set(k, { err: e.message }); }
   drawWatches(); $('wAsOf').textContent = 'Checked ' + dmyT(new Date().toISOString());
 }
+// v0.71 (Wayne, 14-Dec-2026): a watch card opens like a Recent row (closed by default, tap to open) to the same record
+// view. A case watch opens to that case; an N-number watch opens to its one case, or to its cases newest first (each
+// opens in place), or to "No NTSB cases" with the FAA Registry link. Opening a card marks it seen (the Seen button went).
+const WOPEN = new Set();   // watch keys open on this visit
+const TOPEN = new Set();   // cases opened inside a multi-case N-number watch
+function markSeen(w) { const L = LIVE.get(wkey(w)); if (L && L.fp != null && w.seenFp !== L.fp) { w.seenFp = L.fp; keepWL(); } }
+function watchBody(w, L) {
+  const close = `<button class="watch-btn" type="button" data-wclose="${esc(wkey(w))}">▴ Close</button>`;
+  const cases = L.cases.filter(Boolean).slice().sort((a, b) => b.date.localeCompare(a.date));
+  if (!cases.length) return `<div class="acc-links">${w.tail ? `<a href="${reg(w.tail)}" target="_blank" rel="noopener">FAA Registry</a>` : ''}${close}</div>`;
+  if (cases.length === 1) return caseRecord(cases[0], { buttons: close });
+  return `<div class="list">` + cases.map(c => TOPEN.has(c.ntsb)
+    ? caseRecord(c, { buttons: `<button class="watch-btn" type="button" data-tclose="${esc(c.ntsb)}">▴ Close</button>` })
+    : caseShort(c, { attrs: `data-topen="${esc(c.ntsb)}"` })).join('') + `</div><div class="acc-links"><button class="watch-btn" type="button" data-wclose="${esc(wkey(w))}">▴ Close ${esc(w.tail)}</button></div>`;
+}
 function drawWatches() {
   $('watchMode').innerHTML = P
     ? 'Kept on this device and in your ping profile: you can check it here any time, and the server checks it every hour and <b>pings you when something changes</b>.'
-    : 'Watching is free and needs no setup: the list is kept on this device and shows what NTSB has now, marked <b>New</b> when it changed since you last looked. To be <b>pinged</b> when something changes, <a href="#secPings" style="color:var(--amber)">set up pings in section 1</a>.';
+    : 'Watching is free and needs no setup: the list is kept on this device and shows what NTSB has now, marked <b>New</b> when it changed since you last opened it. To be <b>pinged</b> when something changes, <a href="#secPings" style="color:var(--amber)">set up pings in section 1</a>.';
   $('wl').innerHTML = WL.map((w, i) => {
     const L = LIVE.get(wkey(w)) || {};
-    const isNew = L.fp != null && w.seenFp != null && L.fp !== w.seenFp;
+    const open = WOPEN.has(wkey(w)) && !!L.cases;
+    if (open) markSeen(w);
+    const isNew = !open && L.fp != null && w.seenFp != null && L.fp !== w.seenFp;
     const what = w.kind === 'tail' ? `Every NTSB case for <span class="id">${esc(w.tail)}</span>` : `Case <span class="id">${esc(w.id)}</span> · ${esc(w.tail || '')}`;
     let sub;
     if (L.loading) sub = 'Asking NTSB…';
     else if (L.err) sub = `<span style="color:var(--alert)">NTSB lookup failed (${esc(L.err)})</span>`;
     else if (L.cases) {
-      const c = L.cases.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
+      const c = L.cases.filter(Boolean).slice().sort((a, b) => b.date.localeCompare(a.date))[0];
       sub = !c ? 'No NTSB cases for this N-number.'
+        : open ? (w.kind === 'tail' ? L.cases.length + ' NTSB case' + (L.cases.length === 1 ? '' : 's') : '')
         : `${w.kind === 'tail' ? L.cases.length + ' case' + (L.cases.length === 1 ? '' : 's') + '; latest ' : ''}${dmy(c.date)} · ${esc(c.make)} ${esc(c.model)} · ${injText(c)}${c.city ? ' · ' + esc(c.city) + (c.st ? ', ' + esc(c.st) : '') : ''}<br>`
-          + `NTSB ${esc(c.ntsb)} · ${esc(c.status || '—')}${c.profile ? ' · ' + esc(c.profile) + ' report' : ''}${c.factual ? ' · factual ' + dmy(c.factual) : ''}${c.docket ? ' · docket ' + dmy(c.docket) : ''}${c.reportDate ? ' · report ' + dmy(c.reportDate) : ''}`
-          + (c.status === 'Completed' && c.mkey ? ` · <a href="${pdf(c)}" target="_blank" rel="noopener" style="color:var(--teal)">report PDF</a>` : '')
-          + (c.pc ? `<br><b style="color:var(--text-primary);font-weight:500">Probable cause:</b> ${esc(c.pc)}` : '');
+          + `NTSB ${esc(c.ntsb)} · ${esc(c.status || '—')}${c.profile ? ' · ' + esc(c.profile) + ' report' : ''}${c.factual ? ' · factual ' + dmy(c.factual) : ''}${c.docket ? ' · docket ' + dmy(c.docket) : ''}${c.reportDate ? ' · report ' + dmy(c.reportDate) : ''}`;
     } else sub = '';
     const srv = P && P.watches ? P.watches.find(x => x.kind === w.kind && x.id === w.id) : null;
     const pingLine = P ? `<div class="sm">${srv && srv.checked ? 'Pings on · server checked ' + dmyT(srv.checked) : 'Pings on · first server check at the next hourly run'}</div>` : '';
-    return `<div class="w${isNew ? ' new' : ''}"><div>${what}${isNew ? '<span class="badge">New</span>' : ''}<div class="sm">${sub}</div>${pingLine}</div>
-      <div class="acts">${isNew ? `<button class="btn sm primary" type="button" data-seen="${i}">Seen</button>` : ''}<button class="btn sm" type="button" data-i="${i}">Remove</button></div></div>`;
+    const tap = L.cases ? ` data-wopen="${esc(wkey(w))}" title="${open ? 'Tap to close' : 'Tap to open the full record'}"` : '';
+    return `<div class="w${isNew ? ' new' : ''}${open ? ' open' : ''}"><div class="wh"${tap}><div class="wt">${what}${isNew ? '<span class="badge">New</span>' : ''}${L.cases ? `<span class="x">${open ? '▴' : '▾'}</span>` : ''}${sub ? `<div class="sm">${sub}</div>` : ''}${pingLine}</div>
+      <div class="acts"><button class="btn sm" type="button" data-i="${i}">Remove</button></div></div>${open ? `<div class="wb">${watchBody(w, L)}</div>` : ''}</div>`;
   }).join('') || '<div class="empty">Nothing watched yet.</div>';
+  fillHist();
 }
 $('wl').addEventListener('click', async e => {
-  const s1 = e.target.closest('button[data-seen]');
-  if (s1) { const w = WL[+s1.dataset.seen]; const L = LIVE.get(wkey(w)); if (L && L.fp != null) { w.seenFp = L.fp; keepWL(); drawWatches(); } return; }
-  const b = e.target.closest('button[data-i]'); if (!b) return;
-  LIVE.delete(wkey(WL[+b.dataset.i])); WL.splice(+b.dataset.i, 1);
-  await watchesChanged();
+  const b = e.target.closest('button[data-i]');
+  if (b) { const k = wkey(WL[+b.dataset.i]); LIVE.delete(k); WOPEN.delete(k); WL.splice(+b.dataset.i, 1); await watchesChanged(); return; }
+  const wc = e.target.closest('[data-wclose]'); if (wc) { WOPEN.delete(wc.dataset.wclose); drawWatches(); return; }
+  const tc = e.target.closest('[data-tclose]'); if (tc) { TOPEN.delete(tc.dataset.tclose); drawWatches(); return; }
+  if (e.target.closest('a, button')) return;
+  const to = e.target.closest('[data-topen]'); if (to) { TOPEN.add(to.dataset.topen); drawWatches(); return; }
+  const wo = e.target.closest('[data-wopen]'); if (wo) { const k = wo.dataset.wopen; if (WOPEN.has(k)) WOPEN.delete(k); else WOPEN.add(k); drawWatches(); }
 });
 // v0.68 (Wayne, 08-Dec-2026): Check NTSB now checks everything, from either place (Watch list, Recent accidents):
 // 1) the server's regular check (new cases, the last 14 days, NTSB's recent changes, watched cases); 2) the full
