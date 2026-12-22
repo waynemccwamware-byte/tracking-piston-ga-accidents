@@ -1,9 +1,19 @@
 <!DOCTYPE html>
+<!-- Tracking Piston GA Accidents v0.74 (21-Dec-2026, Wayne): also runs full screen under the Control Panel's own address (App Conventions 4-FS), for people who open the Control Panel from a Home Screen icon or as an installed app. Nothing changes in a browser tab. -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
+<script>
+// Under the Control Panel's address (full screen from a Home Screen icon or installed app; App Conventions 4-FS):
+// this app's own address, and its name for the counts
+(function () {
+  var under = /(^|--)geezer-geek-pilot-control-panel\.netlify\.app$/.test(location.hostname);
+  window.APP_ORIGIN = under ? 'https://tracking-piston-ga-accidents.netlify.app' : location.origin;
+  if (under) window.ggpSite = 'tracking-piston-ga-accidents';
+})();
+</script>
 <title>Tracking Piston GA Accidents</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -511,7 +521,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Tracking Piston GA Accidents</h1>
-    <span class="ver mono">v0.73</span>
+    <span class="ver mono">v0.74</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Email pings when a US piston fatal accident is posted, and when a case you're watching gets a new report. Plus the year's numbers and the full list.</p>
   <a class="ping-strip" href="#secPings" id="pingStrip"><span id="pingStripTxt">Get an email when a fatal piston accident is posted</span><span class="ps-go" id="pingStripGo">Set up pings →</span></a>
@@ -686,7 +696,7 @@ ol.steps a, .note a, .fine a{ color:var(--teal); }
 <script>
 (() => {
 const $ = id => document.getElementById(id);
-const API = '/.netlify/functions/api';
+const API = '.netlify/functions/api';
 const STATS = 'https://piston-ga-stats.netlify.app/';
 const M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const dmy = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}-${M[+m[2]-1]}-${m[1]}` : ''; };
@@ -1541,11 +1551,12 @@ fetch('https://tally.yuki.sh/counters/wamware/tracking-piston-ga-accidents', { m
     try {
       let vid = '', fresh = 0;
       try {
-        vid = localStorage.getItem('ggp-vid') || '';
+        const VK = window.ggpSite ? 'ggp-vid.' + window.ggpSite : 'ggp-vid';   // an app under the Control Panel's address keeps its own id
+        vid = localStorage.getItem(VK) || '';
         if (!/^[0-9a-f]{16}$/.test(vid)) {
           vid = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
-          localStorage.setItem('ggp-vid', vid);
-          fresh = !evName && localStorage.getItem('ggp-vid') === vid ? 1 : 0;
+          localStorage.setItem(VK, vid);
+          fresh = !evName && localStorage.getItem(VK) === vid ? 1 : 0;
         }
       } catch (e) { vid = ''; }
       const ua = navigator.userAgent || '';
@@ -1554,7 +1565,7 @@ fetch('https://tally.yuki.sh/counters/wamware/tracking-piston-ga-accidents', { m
       const hs = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone ? 1 : 0;
       let ref = '';
       try { ref = document.referrer ? new URL(document.referrer).hostname : ''; } catch (e) {}
-      const body = JSON.stringify({ app: location.hostname.split('.')[0].replace(/^[a-z0-9-]+--/, ''), ev: evName, vid, fresh, dev, hs, ref,
+      const body = JSON.stringify({ app: window.ggpSite || location.hostname.split('.')[0].replace(/^[a-z0-9-]+--/, ''), ev: evName, vid, fresh, dev, hs, ref,
         es: window.ggpLang && window.ggpLang.es ? 1 : 0 });
       const url = (test ? location.origin + '/' : 'https://geezer-geek-pilot-control-panel.netlify.app/') + 'api/hit';
       // text/plain body, so no CORS preflight; sendBeacon also survives the page closing or the mail app taking over
@@ -1764,6 +1775,7 @@ fetch('https://tally.yuki.sh/counters/wamware/tracking-piston-ga-accidents', { m
 })();
 </script>
 <script src="https://geezer-geek-pilot-control-panel.netlify.app/ggp-nav.js" defer></script>
+<script src="https://geezer-geek-pilot-control-panel.netlify.app/ggp-fullscreen.js" defer></script>
 <!-- GGP-FOOTER-JS END -->
 <script>
   // ---------- GGP point tips v1 (App Conventions): any SVG/HTML element with data-tip="line 1\nline 2…" shows a small card ----------
